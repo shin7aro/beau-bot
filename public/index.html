@@ -296,15 +296,17 @@
 (function () {
   // Same URL shape the rest of the site uses (item-map.js). The render service
   // caps size at 217, so no size param here — asking for more returns an error.
-  // Item quality for the floating weapons. 5 (masterpiece) renders a gold frame;
+  // Item quality (and enchantment, below) for the floating weapons. 5 (masterpiece) renders a gold frame;
   // the Christmas theme uses a silver-framed quality instead so they blend into
   // the blue/white look. If the silver frame ever looks wrong, change XMAS_QUALITY.
   const DEFAULT_QUALITY = 5, XMAS_QUALITY = 4;
   const isXmas = () => document.documentElement.getAttribute('data-theme') === 'xmas';
   const quality = () => (isXmas() ? XMAS_QUALITY : DEFAULT_QUALITY);
+  // Enchantment: normal themes show the .4 version; Christmas shows the .2 version.
+  const enchant = () => (isXmas() ? '@2' : '@4');
   const ICONS = (id) => [
-    `https://render.albiononline.com/v1/item/${id}@4.png?quality=${quality()}`,   // .4 enchant at the theme's quality
-    `https://render.albiononline.com/v1/item/${id}@4.png`,             // fallbacks so a weapon never disappears
+    `https://render.albiononline.com/v1/item/${id}${enchant()}.png?quality=${quality()}`,  // theme's enchant + quality
+    `https://render.albiononline.com/v1/item/${id}${enchant()}.png`,                       // fallbacks so a weapon never disappears
     `https://render.albiononline.com/v1/item/${id}.png?quality=1`,
   ];
   // resolves with the first URL that actually loads, or null
