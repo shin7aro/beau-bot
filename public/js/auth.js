@@ -95,6 +95,7 @@ function renderAuthControl() {
         <div class="auth-menu-section-label">Site theme</div>
         <button class="auth-menu-item auth-menu-theme-btn" type="button" data-theme-option="old" onclick="setSiteTheme('old')">Old theme</button>
         <button class="auth-menu-item auth-menu-theme-btn" type="button" data-theme-option="new" onclick="setSiteTheme('new')">New theme</button>
+        <button class="auth-menu-item auth-menu-theme-btn" type="button" data-theme-option="xmas" onclick="setSiteTheme('xmas')">Christmas theme</button>
         ` : ''}
         <div class="auth-menu-divider"></div>
         <button class="auth-menu-item auth-menu-toggle" id="build-ping-toggle" type="button" role="switch" aria-checked="true" title="Beau pings you in the event thread with your role's build after you pick a role">

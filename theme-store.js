@@ -1,5 +1,5 @@
 // theme-store.js
-// Stores the ONE global site theme ('old' | 'new') everyone sees — not a
+// Stores the ONE global site theme ('old' | 'new' | 'xmas') everyone sees — not a
 // per-visitor preference. Same shared-Redis pattern as the other
 // *-store.js modules. Whoever calls saveTheme() changes it for every
 // visitor to the site; access control (Guild Master / Right Hand only)
@@ -11,7 +11,7 @@ const storage = require('./storage');
 const DB_PATH = path.join(__dirname, 'theme.json'); // local fallback path only
 const REDIS_KEY = 'site_theme';
 
-const THEMES = ['old', 'new'];
+const THEMES = ['old', 'new', 'xmas'];
 const DEFAULT_THEME = 'old';
 
 async function loadTheme() {

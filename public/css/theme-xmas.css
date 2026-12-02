@@ -1,0 +1,157 @@
+/* ─────────────────────────────────────────
+   THEME: "Christmas" — Arctic Silver
+   Deep teal-navy with icy white accents and a
+   cyan glow. Everything is scoped under
+   html[data-theme="xmas"], so with any other
+   theme active this file changes nothing.
+
+   Same two-layer structure as theme-gilded.css:
+   Layer 1 re-points the custom properties
+   base.css already defines (reflows every page),
+   Layer 2 adds the frosted-glass panels and the
+   handful of spots that hard-code a colour.
+
+   The falling snow + header lights live in
+   js/christmas.js and switch on/off with this
+   theme automatically.
+───────────────────────────────────────── */
+
+html[data-theme="xmas"] {
+  --bg:        #04101c;
+  --surface:   #0b2033;
+  --surface-2: #10304b;
+  --surface-3: #164162;
+  --line:      rgba(210,235,255,0.20);
+  --line-2:    rgba(210,235,255,0.40);
+  --ink:       #ffffff;
+  --ink-dim:   #c4dcf0;
+  --ink-faint: #80a3c2;
+
+  --accent:     #e6f4ff;   /* icy white — same token every page keys its brand colour to */
+  --accent-dim: rgba(230,244,255,0.16);
+  --accent-ink: #04101c;
+  --cosmic:     #3aa0d8;   /* glacier cyan — the other stop in every accent gradient */
+
+  --healer:  #76e3b3; --healer-bg:  rgba(118,227,179,0.16);
+  --support: #f2e38a; --support-bg: rgba(242,227,138,0.16);
+  --dps:     #ff7a8c; --dps-bg:     rgba(255,122,140,0.16);
+  --tank:    #7cc4ff; --tank-bg:    rgba(124,196,255,0.16);
+
+  --trim: #b9d9f0;
+}
+
+/* Hard-coded role tints (same spots theme-gilded.css corrects) */
+html[data-theme="xmas"] tr[data-role="support"] { background: rgba(242,227,138,0.04); }
+html[data-theme="xmas"] tr[data-role="healer"]  { background: rgba(118,227,179,0.04); }
+html[data-theme="xmas"] tr[data-role="dps"]     { background: rgba(255,122,140,0.04); }
+html[data-theme="xmas"] tr[data-role="tank"]    { background: rgba(124,196,255,0.04); }
+html[data-theme="xmas"] .card-note-block { border-color: rgba(242,227,138,0.4); }
+html[data-theme="xmas"] .role-Support { border-color: rgba(242,227,138,0.35); }
+html[data-theme="xmas"] .role-Tank    { border-color: rgba(124,196,255,0.35); }
+html[data-theme="xmas"] .role-DPS     { border-color: rgba(255,122,140,0.35); }
+html[data-theme="xmas"] .role-Healer  { border-color: rgba(118,227,179,0.35); }
+html[data-theme="xmas"] .ls-pill      { border-color: rgba(124,196,255,0.35); }
+
+/* ── Ambient backdrop: the snowy Christmas scene (assets/xmas-bg.jpg) with a
+   light navy wash. The wash is deliberately thinner than the gold theme's
+   so the scene reads; raise the 0.5 / 0.42 / 0.68 stops to darken it. ── */
+html[data-theme="xmas"] body {
+  background-color: #04101c;
+  background-image:
+    radial-gradient(720px 480px at 12% -8%, rgba(58,160,216,0.14), transparent 60%),
+    linear-gradient(180deg, rgba(4,16,28,0.5), rgba(4,16,28,0.42) 40%, rgba(4,16,28,0.68)),
+    url('../assets/xmas-bg.jpg');
+  background-size: cover, cover, cover;
+  background-position: center, center, center 30%;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+@media (max-width: 880px) {
+  html[data-theme="xmas"] body { background-attachment: scroll; }
+}
+
+/* ── Header ── */
+html[data-theme="xmas"] .site-header {
+  background: rgba(4,16,28,0.55);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+html[data-theme="xmas"] .guild-mark {
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.18) inset, 0 6px 18px -6px rgba(58,160,216,0.6);
+}
+
+/* ── Frosted glass panels (same selector list as the gold theme) ── */
+html[data-theme="xmas"] .qcard,
+html[data-theme="xmas"] .highlight-card,
+html[data-theme="xmas"] .hero-quote,
+html[data-theme="xmas"] .about-quote,
+html[data-theme="xmas"] .event-card,
+html[data-theme="xmas"] .event-info-card,
+html[data-theme="xmas"] .event-party-card,
+html[data-theme="xmas"] .modal-card,
+html[data-theme="xmas"] .detail-card {
+  position: relative;
+  background: rgba(11,32,51,0.45);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(210,235,255,0.28);
+  border-top-color: rgba(255,255,255,0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.14),
+    0 10px 24px -14px rgba(0,0,0,0.6),
+    0 0 20px -12px rgba(58,160,216,0.45);
+}
+html[data-theme="xmas"] .qcard::before,
+html[data-theme="xmas"] .highlight-card::before,
+html[data-theme="xmas"] .hero-quote::before,
+html[data-theme="xmas"] .event-card::before,
+html[data-theme="xmas"] .event-info-card::before,
+html[data-theme="xmas"] .event-party-card::before,
+html[data-theme="xmas"] .modal-card::before,
+html[data-theme="xmas"] .detail-card::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  border-radius: inherit;
+  background: linear-gradient(122deg, rgba(255,255,255,0.12) 0%, transparent 30%, transparent 72%, rgba(180,220,255,0.06) 100%);
+}
+html[data-theme="xmas"] .qcard:hover,
+html[data-theme="xmas"] .event-card:hover {
+  border-color: rgba(230,244,255,0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.16),
+    0 14px 30px -16px rgba(0,0,0,0.65),
+    0 0 26px -12px rgba(58,160,216,0.65);
+}
+html[data-theme="xmas"] .auth-menu-dropdown {
+  background: rgba(11,32,51,0.6);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(210,235,255,0.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 14px 34px -12px rgba(0,0,0,0.6);
+}
+html[data-theme="xmas"] .hero h1 {
+  background: linear-gradient(180deg, var(--ink) 30%, var(--accent) 130%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+html[data-theme="xmas"] .search-wrap input {
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+
+/* ── Spots that hard-code the old purple/black ── */
+html[data-theme="xmas"] .cta-primary { box-shadow: 0 10px 26px -12px rgba(58,160,216,0.65); }
+html[data-theme="xmas"] .cta-primary:hover { box-shadow: 0 14px 30px -10px rgba(58,160,216,0.8); }
+html[data-theme="xmas"] .edit-bar { background: rgba(4,16,28,0.92); }
+html[data-theme="xmas"] .click-ripple { background: rgba(124,196,255,.55); box-shadow: 0 0 0 1px rgba(124,196,255,.6); }
+html[data-theme="xmas"] .card-header::after {
+  background: linear-gradient(115deg, transparent 35%, rgba(230,244,255,.35) 50%, transparent 65%);
+}
+@keyframes slotGlowXmas {
+  0%   { box-shadow: 0 0 0 0 rgba(124,196,255,0); }
+  35%  { box-shadow: 0 0 14px 2px rgba(124,196,255,.55); border-color: var(--accent); }
+  100% { box-shadow: 0 0 0 0 rgba(124,196,255,0); border-color: var(--line-2); }
+}
+html[data-theme="xmas"] .slots-grid.revealed .slot-card:not(.empty) { animation-name: slotGlowXmas; }
+
+/* ── Profile dropdown tick: base.css ticks "Old theme" whenever the theme
+   isn't "new" — correct that for xmas and tick the Christmas button. ── */
+html[data-theme="xmas"] .auth-menu-theme-btn[data-theme-option="old"]::after { content: ''; }
+html[data-theme="xmas"] .auth-menu-theme-btn[data-theme-option="xmas"]::after { content: '✓'; }
