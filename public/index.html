@@ -337,7 +337,10 @@
 
   const scene = document.getElementById('hp-scene');
   WEAPONS.forEach(async (w) => {
-    const url = await firstWorking(ICONS(w.id));
+    // The theme can still be settling (a fresh browser has no saved theme, so the
+    // server's answer arrives after this runs) — re-resolve until it holds still.
+    let key, url;
+    do { key = quality(); url = await firstWorking(ICONS(w.id)); } while (key !== quality());
     if (!url) return; // icon unavailable: skip this weapon rather than show a broken image
     const slot = document.createElement('div');
     slot.className = 'hp-slot';
