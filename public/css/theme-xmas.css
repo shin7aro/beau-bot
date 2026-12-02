@@ -155,3 +155,10 @@ html[data-theme="xmas"] .slots-grid.revealed .slot-card:not(.empty) { animation-
    isn't "new" — correct that for xmas and tick the Christmas button. ── */
 html[data-theme="xmas"] .auth-menu-theme-btn[data-theme-option="old"]::after { content: ''; }
 html[data-theme="xmas"] .auth-menu-theme-btn[data-theme-option="xmas"]::after { content: '✓'; }
+
+/* ── Homepage 3D weapons: the stacked "thickness" slices are tinted with
+   sepia(1) in index.html (a gold/brown edge on every theme). Rotating the hue
+   ~175° turns that same tint ice-blue, so the edges match the enchantment glow. ── */
+html[data-theme="xmas"] .hp-spin img.edge {
+  filter: brightness(0.55) sepia(1) hue-rotate(175deg) saturate(2.2);
+}
