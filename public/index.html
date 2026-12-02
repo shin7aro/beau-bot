@@ -296,8 +296,14 @@
 (function () {
   // Same URL shape the rest of the site uses (item-map.js). The render service
   // caps size at 217, so no size param here — asking for more returns an error.
+  // Item quality for the floating weapons. 5 (masterpiece) renders a gold frame;
+  // the Christmas theme uses a silver-framed quality instead so they blend into
+  // the blue/white look. If the silver frame ever looks wrong, change XMAS_QUALITY.
+  const DEFAULT_QUALITY = 5, XMAS_QUALITY = 4;
+  const isXmas = () => document.documentElement.getAttribute('data-theme') === 'xmas';
+  const quality = () => (isXmas() ? XMAS_QUALITY : DEFAULT_QUALITY);
   const ICONS = (id) => [
-    `https://render.albiononline.com/v1/item/${id}@4.png?quality=5`,   // .4 enchant, masterpiece quality
+    `https://render.albiononline.com/v1/item/${id}@4.png?quality=${quality()}`,   // .4 enchant at the theme's quality
     `https://render.albiononline.com/v1/item/${id}@4.png`,             // fallbacks so a weapon never disappears
     `https://render.albiononline.com/v1/item/${id}.png?quality=1`,
   ];
@@ -333,6 +339,7 @@
     if (!url) return; // icon unavailable: skip this weapon rather than show a broken image
     const slot = document.createElement('div');
     slot.className = 'hp-slot';
+    slot.dataset.wid = w.id;
     slot.style.cssText = `--x:${w.x};--y:${w.y};--s:${w.s}px;--z:${w.z}px;--spin:${w.spin}s;--dir:${w.dir};--bob:${w.bob}s;--bd:${w.bd}`;
     let layers = '';
     for (let i = 0; i < LAYERS; i++) {
@@ -343,6 +350,20 @@
     slot.innerHTML = `<div class="hp-bob"><div class="hp-spin">${layers}</div><div class="hp-shadow"></div></div>`;
     scene.appendChild(slot);
   });
+
+  // The theme can change while the page is open (profile menu switch, or the
+  // server confirming the theme after load) — re-skin the weapons to match.
+  let shownQuality = quality();
+  new MutationObserver(async () => {
+    if (quality() === shownQuality) return;
+    shownQuality = quality();
+    const want = shownQuality;
+    for (const slot of scene.querySelectorAll('.hp-slot')) {
+      const url = await firstWorking(ICONS(slot.dataset.wid));
+      if (!url || want !== shownQuality) continue; // icon missing, or theme changed again meanwhile
+      slot.querySelectorAll('img').forEach((im) => { im.src = url; });
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   // gentle pointer parallax — tilts the whole scene toward the cursor
   const stage = document.getElementById('hp-stage');
