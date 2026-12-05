@@ -23,7 +23,7 @@ const EVENT_TIER_TEXT_CLASS = { gm: 'tier-gold', right_hand: 'tier-silver', offi
 let allEvents = [];        // list summaries from GET /api/events
 let typeFilter = 'all';
 let searchStr = '';
-let showClosed = false;    // closed events are hidden by default; toggled via #toggle-closed-btn
+let showClosed = false;    // closed/canceled events are hidden by default; toggled via #toggle-closed-btn
 let currentDetail = null;  // full detail object from GET /api/events/:id
 let channelsCache = null;  // officer only, lazy-loaded
 let compOptionsCache = null; // officer only, lazy-loaded
@@ -122,7 +122,7 @@ function renderList() {
   const countLabel = document.getElementById('event-count-label');
 
   let list = allEvents;
-  if (!showClosed) list = list.filter(e => !e.closed);
+  if (!showClosed) list = list.filter(e => !e.closed && !e.cancelled);
   if (typeFilter !== 'all') list = list.filter(e => e.type === typeFilter);
   if (searchStr) {
     list = list.filter(e =>
@@ -136,7 +136,7 @@ function renderList() {
   empty.style.display = list.length === 0 ? '' : 'none';
 
   grid.innerHTML = list.map(e => `
-    <div class="event-card${e.closed ? ' is-closed' : ''}" data-id="${escapeHtml(e.id)}">
+    <div class="event-card${e.closed || e.cancelled ? ' is-closed' : ''}" data-id="${escapeHtml(e.id)}">
       <div class="event-card-top">
         <span class="event-type-badge type-${escapeHtml(e.type)}">${e.typeEmoji || '🔷'} ${escapeHtml(e.type)}</span>
         ${e.cancelled ? '<span class="event-card-closed-flag">Canceled</span>' : e.closed ? '<span class="event-card-closed-flag">Closed</span>' : ''}
