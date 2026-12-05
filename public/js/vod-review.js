@@ -43,14 +43,7 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) { alert(message); return; }
-  toast.innerHTML = escapeHtml(message);
-  toast.classList.add('show');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toast.classList.remove('show'), 3200);
-}
+// showToast() lives in js/ui.js (shared, themed).
 
 function formatTime(totalSeconds) {
   const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
@@ -187,7 +180,7 @@ async function handleQueueAction(action, id, status) {
     const msg = status === 'reviewing'
       ? 'This review is currently live — deleting it will end it for everyone watching. Delete it anyway?'
       : 'Delete this VOD request? This can\u2019t be undone.';
-    if (!confirm(msg)) return;
+    if (!(await confirmDialog(msg))) return;
     try {
       await api(`/api/vod/requests/${id}`, { method: 'DELETE' });
       showToast('VOD request deleted.');
@@ -759,7 +752,7 @@ function wireCommentComposer() {
   });
 
   document.getElementById('vod-end-review-btn').addEventListener('click', async () => {
-    if (!confirm('End this review for everyone?')) return;
+    if (!(await confirmDialog('End this review for everyone?'))) return;
     try {
       await api(`/api/vod/requests/${room.id}/end`, { method: 'POST' });
     } catch (err) {
@@ -771,7 +764,7 @@ function wireCommentComposer() {
     const msg = room.status === 'reviewing'
       ? 'This review is currently live — deleting it will end it for everyone watching. Delete it anyway?'
       : 'Delete this VOD request? This can\u2019t be undone.';
-    if (!confirm(msg)) return;
+    if (!(await confirmDialog(msg))) return;
     try {
       await api(`/api/vod/requests/${room.id}`, { method: 'DELETE' });
       showToast('VOD request deleted.');

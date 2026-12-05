@@ -31,14 +31,7 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) { alert(message); return; }
-  toast.innerHTML = escapeHtml(message);
-  toast.classList.add('show');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toast.classList.remove('show'), 3000);
-}
+// showToast() lives in js/ui.js (shared, themed).
 
 function formatSilver(n) {
   return Math.round(n).toLocaleString('en-US');
@@ -156,7 +149,7 @@ function renderList() {
 }
 
 async function deleteSplit(id, name) {
-  if (!confirm(`Delete the split for "${name}"? This removes it (and its totals) permanently — mainly for clearing out test splits.`)) return;
+  if (!(await confirmDialog(`Delete the split for "${name}"? This removes it (and its totals) permanently — mainly for clearing out test splits.`))) return;
   try {
     await api(`/api/loot/${encodeURIComponent(id)}`, { method: 'DELETE' });
     showToast(`Deleted "${name}".`);

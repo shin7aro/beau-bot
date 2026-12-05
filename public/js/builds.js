@@ -302,7 +302,7 @@ async function saveBuildSpellChoice(tabKey, idx, slot, group, spell) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    alert(body.error || 'Could not save that spell choice.');
+    showToast(body.error || 'Could not save that spell choice.');
     throw new Error('spell save failed');
   }
   const saved = await res.json();
@@ -319,7 +319,7 @@ async function saveTabToServer(tabKey, list) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    alert(body.error || 'Could not save — you may need to log in again.');
+    showToast(body.error || 'Could not save — you may need to log in again.');
     throw new Error('save failed');
   }
   return res.json();
@@ -491,8 +491,8 @@ function createTab(opts) {
 
       // Delete this build entirely.
       const deleteBtn = card.querySelector('.card-delete-btn');
-      if (deleteBtn) deleteBtn.addEventListener('click', () => {
-        if (!confirm('Delete this build from the composition?')) return;
+      if (deleteBtn) deleteBtn.addEventListener('click', async () => {
+        if (!(await confirmDialog('Delete this build from the composition?'))) return;
         const i = workingBuilds.indexOf(b);
         if (i !== -1) workingBuilds.splice(i, 1);
         saveTabToServer(opts.tabKey, workingBuilds);
@@ -581,7 +581,7 @@ function createTab(opts) {
   if (resetBtn) {
     resetBtn.style.display = canEdit() ? '' : 'none';
     resetBtn.addEventListener('click', async () => {
-      if (!confirm('Discard any unsaved changes and reload the live list from the server?')) return;
+      if (!(await confirmDialog('Discard any unsaved changes and reload the live list from the server?'))) return;
       const fresh = await fetchAllBuilds();
       workingBuilds = (fresh[opts.tabKey] || []).slice();
       closeDetail();

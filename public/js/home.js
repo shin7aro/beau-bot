@@ -74,7 +74,7 @@ function renderHighlights() {
   }).join('');
   grid.querySelectorAll('button[data-id]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm('Remove this highlight?')) return;
+      if (!(await confirmDialog('Remove this highlight?'))) return;
       homeContent.highlights = homeContent.highlights.filter(h => h.id !== btn.dataset.id);
       await saveHome();
     });
@@ -92,7 +92,7 @@ async function saveHome() {
     homeContent = await res.json();
     renderAll();
   } else {
-    alert('Could not save — you may need to log in again.');
+    showToast('Could not save — you may need to log in again.');
   }
 }
 
@@ -150,7 +150,7 @@ async function init() {
   addBtn && addBtn.addEventListener('click', async () => {
     const title = document.getElementById('highlight-title-input').value.trim();
     const url = document.getElementById('highlight-url-input').value.trim();
-    if (!youtubeEmbedUrl(url)) { alert('That doesn\'t look like a valid YouTube URL.'); return; }
+    if (!youtubeEmbedUrl(url)) { showToast('That doesn\'t look like a valid YouTube URL.'); return; }
     homeContent.highlights = homeContent.highlights || [];
     homeContent.highlights.push({ id: crypto.randomUUID(), title: title || 'Untitled', youtubeUrl: url, addedAt: Date.now() });
     document.getElementById('highlight-title-input').value = '';

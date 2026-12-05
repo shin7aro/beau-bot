@@ -49,14 +49,7 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) { alert(message); return; }
-  toast.innerHTML = escapeHtml(message);
-  toast.classList.add('show');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toast.classList.remove('show'), 3000);
-}
+// showToast() lives in js/ui.js (shared, themed).
 
 /* ---------- boot ---------- */
 document.addEventListener('DOMContentLoaded', () => {
@@ -643,7 +636,7 @@ async function handleAssignAdd(cat, itemIndex, userId, optionIndex) {
 }
 
 async function handleAssignRemove(cat, itemIndex) {
-  if (!confirm('Remove this player from the slot?')) return;
+  if (!(await confirmDialog('Remove this player from the slot?'))) return;
   try {
     currentDetail = await api(
       `/api/events/${encodeURIComponent(currentDetail.id)}/rows/${encodeURIComponent(cat)}/${itemIndex}/assign`,
@@ -1211,7 +1204,7 @@ async function handlePing() {
 
 async function handleDelete() {
   const e = currentDetail;
-  if (!confirm(`Delete "${e.title}"? This removes it (and its Discord message) entirely and can't be undone.`)) return;
+  if (!(await confirmDialog(`Delete "${e.title}"? This removes it (and its Discord message) entirely and can't be undone.`))) return;
   try {
     await api(`/api/events/${encodeURIComponent(e.id)}`, { method: 'DELETE' });
     showToast('Event deleted.');
@@ -1223,7 +1216,7 @@ async function handleDelete() {
 
 async function handleCancel() {
   const e = currentDetail;
-  if (!confirm(`Cancel "${e.title}"? The roster stays visible, but its sign-ups won't count toward attendance, roles, or weapon stats.`)) return;
+  if (!(await confirmDialog(`Cancel "${e.title}"? The roster stays visible, but its sign-ups won't count toward attendance, roles, or weapon stats.`))) return;
   try {
     currentDetail = await api(`/api/events/${encodeURIComponent(e.id)}/cancel`, { method: 'POST' });
     renderDetail();

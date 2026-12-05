@@ -89,7 +89,7 @@ function openEmojiPopover(anchorBtn, weaponName) {
         });
         renderList(document.getElementById('weapon-search').value);
       } catch (err) {
-        alert(err.message);
+        showToast(err.message);
       }
     }));
   };
@@ -142,7 +142,7 @@ function openRenamePopover(anchorBtn, weaponName) {
       closeRenamePopover();
       renderList(document.getElementById('weapon-search').value);
     } catch (err) {
-      alert(err.message);
+      showToast(err.message);
     }
   };
 
@@ -227,7 +227,7 @@ async function init() {
     ]);
     window.WEAPON_ALIASES = weaponAliasMap;
   } catch (err) {
-    alert('Failed to load emoji data: ' + err.message);
+    showToast('Failed to load emoji data: ' + err.message);
   } finally {
     if (loading) loading.style.display = 'none';
     document.getElementById('emoji-linking-app').style.display = '';

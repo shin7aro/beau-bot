@@ -39,14 +39,7 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) { alert(message); return; }
-  toast.innerHTML = escapeHtml(message);
-  toast.classList.add('show');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toast.classList.remove('show'), 3000);
-}
+// showToast() lives in js/ui.js (shared, themed).
 
 const TIER_LABELS = { gm: 'GM', right_hand: 'Right Hand', officer: 'Officer', member: 'Dahalo' };
 const TIER_TAGS = { gm: 'Guild Master', right_hand: 'Right Hand', officer: 'Officer', member: 'Dahalo' };

@@ -50,14 +50,7 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) { alert(message); return; }
-  toast.innerHTML = escapeHtml(message);
-  toast.classList.add('show');
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => toast.classList.remove('show'), 3000);
-}
+// showToast() lives in js/ui.js (shared, themed).
 
 function emojiToHtml(value, { size = 16, fallback = '🔹' } = {}) {
   if (!value) return `<span class="event-emoji-fallback">${fallback}</span>`;
@@ -860,7 +853,7 @@ function renderEditor() {
 
   const deleteBtn = document.getElementById('comp-delete-btn');
   if (deleteBtn) deleteBtn.addEventListener('click', async () => {
-    if (!confirm(`Delete "${draft.label}"? This can't be undone.`)) return;
+    if (!(await confirmDialog(`Delete "${draft.label}"? This can't be undone.`))) return;
     await api(`/api/comps/${editingKey}`, { method: 'DELETE' });
     showToast(`Deleted composition "${draft.label}".`);
     viewingKey = null;
@@ -876,7 +869,7 @@ function removeLastParty() {
   if (lastIdx === 0) return;
   const hasItems = CATEGORY_ORDER.some(cat => draft.categories[cat].items.some(it => (it.party || 0) === lastIdx));
   if (hasItems) {
-    alert(`Party ${lastIdx + 1} still has role lines — remove or move them to another party first.`);
+    showToast(`Party ${lastIdx + 1} still has role lines — remove or move them to another party first.`);
     return;
   }
   draft.partyCount--;
@@ -885,10 +878,10 @@ function removeLastParty() {
 
 async function saveDraft() {
   const label = draft.label.trim();
-  if (!label) { alert('Give the composition a name first.'); return; }
-  if (!draft.iconWeapon) { alert('Choose an icon weapon for this composition.'); return; }
+  if (!label) { showToast('Give the composition a name first.'); return; }
+  if (!draft.iconWeapon) { showToast('Choose an icon weapon for this composition.'); return; }
   const hasAnyItem = CATEGORY_ORDER.some(cat => draft.categories[cat].items.some(it => (it.name && it.name.trim()) || (it.options && it.options.length)));
-  if (!hasAnyItem) { alert('Add at least one role line first.'); return; }
+  if (!hasAnyItem) { showToast('Add at least one role line first.'); return; }
 
   try {
     if (editingKey) {
@@ -909,7 +902,7 @@ async function saveDraft() {
     await loadAll();
     if (savedKey) openViewer(savedKey);
   } catch (err) {
-    alert(err.message);
+    showToast(err.message);
   }
 }
 

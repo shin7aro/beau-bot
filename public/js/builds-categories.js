@@ -176,7 +176,7 @@ async function renameCategory(id, rawLabel) {
     });
   } catch (err) {
     console.error('Failed to rename category:', err);
-    alert('Failed to rename category — is the server reachable?');
+    showToast('Failed to rename category — is the server reachable?');
     return;
   }
 
@@ -197,7 +197,7 @@ async function renameCategory(id, rawLabel) {
 
     if (!renamed) {
       const data = await res.json().catch(() => ({}));
-      alert(data.error || 'Failed to rename category');
+      showToast(data.error || 'Failed to rename category');
       renderCategoryList();
       return;
     }
@@ -231,7 +231,7 @@ async function createCategory() {
     });
   } catch (err) {
     console.error('Failed to create category:', err);
-    alert('Failed to create category — is the server reachable?');
+    showToast('Failed to create category — is the server reachable?');
     return;
   }
   
@@ -260,7 +260,7 @@ async function createCategory() {
     }
 
     const data = await res.json().catch(() => ({}));
-    alert(data.error || 'Failed to create category');
+    showToast(data.error || 'Failed to create category');
     return;
   }
   
@@ -289,7 +289,7 @@ async function createCategory() {
 }
 
 async function deleteCategory(id) {
-  if (!confirm('Delete this category? All builds in it will be removed.')) return;
+  if (!(await confirmDialog('Delete this category? All builds in it will be removed.'))) return;
   
   let res;
   try {
@@ -299,7 +299,7 @@ async function deleteCategory(id) {
     });
   } catch (err) {
     console.error('Failed to delete category:', err);
-    alert('Failed to delete category — is the server reachable?');
+    showToast('Failed to delete category — is the server reachable?');
     return;
   }
   
@@ -330,7 +330,7 @@ async function deleteCategory(id) {
     }
 
     const data = await res.json().catch(() => ({}));
-    alert(data.error || 'Failed to delete category');
+    showToast(data.error || 'Failed to delete category');
     return;
   }
   
@@ -361,10 +361,4 @@ async function deleteCategory(id) {
   showToast('Category deleted');
 }
 
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 3000);
-}
+// showToast() lives in js/ui.js (shared, themed).
