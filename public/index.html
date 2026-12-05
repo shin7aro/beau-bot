@@ -325,15 +325,90 @@
   // x/y = position in the stage, s = size, z = depth, spin = seconds per turn
   // (negative-looking motion comes from dir). The centre weapon is the star;
   // the rest orbit it at different depths so the parallax reads as real 3D.
-  const WEAPONS = [
-    { id: 'T8_2H_ICECRYSTAL_UNDEAD',      x: '50%', y: '51%', s: 270, z: 60,   spin: 14, dir: 'normal',  bob: 7.5, bd: '0s'  },  // Permafrost Prism (centre)
-    { id: 'T8_2H_KNUCKLES_SET3',          x: '24%', y: '21%', s: 140, z: -90,  spin: 11, dir: 'reverse', bob: 8,   bd: '-1s' },  // Spiked Gauntlets
-    { id: 'T8_2H_HARPOON_HELL',           x: '78%', y: '19%', s: 140, z: -60,  spin: 12, dir: 'normal',  bob: 7,   bd: '-3s' },  // Spirithunter
-    { id: 'T8_2H_AXE_AVALON',             x: '90%', y: '52%', s: 130, z: 40,   spin: 10, dir: 'reverse', bob: 9,   bd: '-5s' },  // Realmbreaker
-    { id: 'T8_MAIN_ARCANESTAFF_UNDEAD',   x: '76%', y: '84%', s: 145, z: 130,  spin: 13, dir: 'normal',  bob: 6.5, bd: '-2s' },  // Witchwork Staff
-    { id: 'T8_2H_FIRE_RINGPAIR_AVALON',   x: '24%', y: '83%', s: 140, z: 110,  spin: 9,  dir: 'reverse', bob: 7.5, bd: '-4s' },  // Dawnsong
-    { id: 'T8_MAIN_CURSEDSTAFF_CRYSTAL',  x: '10%', y: '52%', s: 130, z: 30,   spin: 12, dir: 'normal',  bob: 8.5, bd: '-6s' },  // Rotcaller Staff
+  const SLOTS = [
+    { x: '50%', y: '51%', s: 270, z: 60,   spin: 14, dir: 'normal',  bob: 7.5, bd: '0s'  },  // centre
+    { x: '24%', y: '21%', s: 140, z: -90,  spin: 11, dir: 'reverse', bob: 8,   bd: '-1s' },  // upper left
+    { x: '78%', y: '19%', s: 140, z: -60,  spin: 12, dir: 'normal',  bob: 7,   bd: '-3s' },  // upper right
+    { x: '90%', y: '52%', s: 130, z: 40,   spin: 10, dir: 'reverse', bob: 9,   bd: '-5s' },  // right
+    { x: '76%', y: '84%', s: 145, z: 130,  spin: 13, dir: 'normal',  bob: 6.5, bd: '-2s' },  // lower right
+    { x: '24%', y: '83%', s: 140, z: 110,  spin: 9,  dir: 'reverse', bob: 7.5, bd: '-4s' },  // lower left
+    { x: '10%', y: '52%', s: 130, z: 30,   spin: 12, dir: 'normal',  bob: 8.5, bd: '-6s' },  // left
   ];
+
+  // Seven daily line-ups, in slot order (centre first, then around the star).
+  // Day 1 is the original roster and starts on 2026-12-06; after day 7 it wraps.
+  const ROTATIONS = [
+    [ // day 1
+      'T8_2H_ICECRYSTAL_UNDEAD',      // Permafrost Prism
+      'T8_2H_KNUCKLES_SET3',          // Spiked Gauntlets
+      'T8_2H_HARPOON_HELL',           // Spirithunter
+      'T8_2H_AXE_AVALON',             // Realmbreaker
+      'T8_MAIN_ARCANESTAFF_UNDEAD',   // Witchwork Staff
+      'T8_2H_FIRE_RINGPAIR_AVALON',   // Dawnsong
+      'T8_MAIN_CURSEDSTAFF_CRYSTAL',  // Rotcaller Staff
+    ],
+    [ // day 2
+      'T8_2H_SHAPESHIFTER_SET2',      // Rootbound Staff
+      'T8_2H_ENIGMATICORB_MORGANA',   // Malevolent Locus
+      'T8_2H_DUALMACE_AVALON',        // Oathkeepers
+      'T8_2H_ARCANESTAFF_HELL',       // Occult Staff
+      'T8_2H_ENIGMATICSTAFF',         // Enigmatic Staff
+      'T8_MAIN_ROCKMACE_KEEPER',      // Bedrock Mace
+      'T8_MAIN_MACE_HELL',            // Incubus Mace
+    ],
+    [ // day 3
+      'T8_2H_SHAPESHIFTER_KEEPER',    // Earthrune Staff
+      'T8_2H_HAMMER_AVALON',          // Hand of Justice
+      'T8_2H_MACE',                   // Heavy Mace
+      'T8_2H_ARCANESTAFF',            // Great Arcane Staff
+      'T8_2H_POLEHAMMER',             // Polehammer
+      'T8_MAIN_ARCANESTAFF',          // Arcane Staff
+      'T8_MAIN_MACE',                 // Mace
+    ],
+    [ // day 4
+      'T8_MAIN_HOLYSTAFF_AVALON',     // Hallowfall
+      'T8_2H_NATURESTAFF_HELL',       // Blight Staff
+      'T8_2H_HOLYSTAFF_CRYSTAL',      // Exalted Staff
+      'T8_2H_NATURESTAFF_KEEPER',     // Rampant Staff
+      'T8_2H_HOLYSTAFF_HELL',         // Fallen Staff
+      'T8_MAIN_NATURESTAFF_CRYSTAL',  // Forgebark Staff
+      'T8_2H_WILDSTAFF',              // Wild Staff
+    ],
+    [ // day 5
+      'T8_MAIN_ARCANESTAFF_UNDEAD',   // Witchwork Staff
+      'T8_2H_BOW_HELL',               // Wailing Bow
+      'T8_2H_BOW_HELL',
+      'T8_2H_BOW_HELL',
+      'T8_2H_BOW_HELL',
+      'T8_2H_BOW_HELL',
+      'T8_2H_BOW_HELL',
+    ],
+    [ // day 6
+      'T8_2H_QUARTERSTAFF_AVALON',    // Grailseeker
+      'T8_2H_DUALSICKLE_UNDEAD',      // Deathgivers
+      'T8_2H_DAGGERPAIR',             // Dagger Pair
+      'T8_2H_CLAWPAIR',               // Claws
+      'T8_2H_DUALAXE_KEEPER',         // Bear Paws
+      'T8_2H_CROSSBOW',               // Crossbow
+      'T8_2H_LONGBOW_UNDEAD',         // Whispering Bow
+    ],
+    [ // day 7
+      'T8_MAIN_MACE_HELL',            // Incubus Mace
+      'T8_2H_INFERNOSTAFF_MORGANA',   // Blazing Staff
+      'T8_MAIN_CURSEDSTAFF_AVALON',   // Shadowcaller
+      'T8_2H_BOW_KEEPER',             // Bow of Badon
+      'T8_2H_SHAPESHIFTER_AVALON',    // Lightcaller
+      'T8_MAIN_FROSTSTAFF_AVALON',    // Chillhowl
+      'T8_MAIN_HOLYSTAFF',            // Holy Staff
+    ],
+  ];
+  const ROTATION_START = new Date(2026, 11, 6); // local date of day 1
+  function rotationDayIndex(now = new Date()) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const days = Math.round((today - ROTATION_START) / 86400000);
+    return ((days % 7) + 7) % 7;
+  }
+  const WEAPONS = SLOTS.map((slot, i) => ({ ...slot, id: ROTATIONS[rotationDayIndex()][i] }));
   const LAYERS = 9, STEP = 1; // sprite slices stacked in depth = the weapon's "thickness"
 
   const scene = document.getElementById('hp-scene');
