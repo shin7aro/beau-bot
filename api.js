@@ -1049,9 +1049,12 @@ function attendanceBucketFor(type) {
 //     count desc (ties keep whichever weapon was seen first) — the full
 //     history, not capped, since both the profile page's grids and the
 //     events-page snippet scroll/wrap this list rather than truncating
-//     it. A multi-choice row (options) has no name of its own — the
-//     weapon actually played lives at options[signedOptionIndex], same
-//     lookup renderInfoCol's mySignedChoice uses on the events page.
+//     it. Every entry also carries `events`: the distinct closed events
+//     that weapon was played in, newest first, so the profile page can
+//     list them on hover and link each one back to the events page. A
+//     multi-choice row (options) has no name of its own — the weapon
+//     actually played lives at options[signedOptionIndex], same lookup
+//     renderInfoCol's mySignedChoice uses on the events page.
 // profile.js (the frontend) renders both of these directly, so they need
 // to always be present — an empty roleCounts/campaigns list still
 // resolves to `null`/`[]` rather than `undefined`.
@@ -1069,6 +1072,7 @@ async function computeProfileStats(userId) {
   const monthCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const roleCounts = {};
   const weaponCountsByBucket = { PVP: {}, PVE: {} };
+  const weaponEventsByBucket = { PVP: {}, PVE: {} };
   const campaigns = [];
 
   for (const event of Object.values(events)) {
@@ -1095,7 +1099,21 @@ async function computeProfileStats(userId) {
           ? (row.options[row.signedOptionIndex] && row.options[row.signedOptionIndex].name)
           : row.name;
         const weaponCounts = weaponCountsByBucket[bucket];
-        if (weaponName && weaponCounts) weaponCounts[weaponName] = (weaponCounts[weaponName] || 0) + 1;
+        if (weaponName && weaponCounts) {
+          weaponCounts[weaponName] = (weaponCounts[weaponName] || 0) + 1;
+          // One row per event per weapon, even if the player happened to
+          // fill two slots with the same weapon in that event.
+          const byEvent = weaponEventsByBucket[bucket][weaponName] ||
+            (weaponEventsByBucket[bucket][weaponName] = new Map());
+          if (!byEvent.has(event.id)) {
+            byEvent.set(event.id, {
+              id: event.id,
+              title: event.title,
+              type: event.type,
+              createdAt: event.createdAt || 0,
+            });
+          }
+        }
       }
     }
 
@@ -1114,12 +1132,17 @@ async function computeProfileStats(userId) {
     }
   }
 
-  const topWeaponsFrom = (counts) => Object.entries(counts)
-    .map(([name, count]) => ({ name, count }))
+  const topWeaponsFrom = (bucket) => Object.entries(weaponCountsByBucket[bucket])
+    .map(([name, count]) => ({
+      name,
+      count,
+      events: [...(weaponEventsByBucket[bucket][name] || new Map()).values()]
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+    }))
     .sort((a, b) => b.count - a.count);
 
-  const topWeaponsPvp = topWeaponsFrom(weaponCountsByBucket.PVP);
-  const topWeaponsPve = topWeaponsFrom(weaponCountsByBucket.PVE);
+  const topWeaponsPvp = topWeaponsFrom('PVP');
+  const topWeaponsPve = topWeaponsFrom('PVE');
 
   return { attendance, attendanceWeek, attendanceMonth, favoriteRole, recentCampaigns: campaigns, topWeaponsPvp, topWeaponsPve };
 }

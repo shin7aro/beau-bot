@@ -77,17 +77,27 @@ function roleChipHtml(role, { small } = {}) {
 // Renders just the chip row for one bucket (PVP or PVE) — wrapped into a
 // titled panel by weaponGridPanelHtml below, not scrolled horizontally
 // like the events-page version, since this one is a proper wrapping grid.
-function weaponChipsHtml(weapons) {
-  return weapons.map(w => {
+const PROFILE_WEAPON_BUCKETS = { PVP: [], PVE: [] };
+let weaponEventsEl = null;
+let weaponEventsAnchor = null;
+let weaponEventsPinned = false;
+let weaponEventsHideTimer = null;
+let weaponEventsSuppressFocus = false;
+let weaponEventsGlobalWired = false;
+
+function weaponChipsHtml(weapons, bucket) {
+  return weapons.map((w, index) => {
     const url = typeof window.imgUrl === 'function' ? window.imgUrl(w.name) : null;
     if (!url) console.warn(`No item-map icon for weapon "${w.name}" — check public/js/item-map.js`);
+    const plays = w.count != null ? `${w.count} play${w.count === 1 ? '' : 's'}` : 'no plays yet';
     return `
-      <div class="profile-weapon-chip" title="${escapeHtml(w.name)}">
+      <button type="button" class="profile-weapon-chip" data-bucket="${bucket}" data-index="${index}"
+              aria-label="${escapeHtml(w.name)} — ${plays}. Show the events it was played in." aria-expanded="false">
         ${url
           ? `<img src="${escapeHtml(url)}" alt="" loading="lazy" onerror="this.style.opacity='0.15'">`
           : `<div class="profile-weapon-chip-empty"></div>`}
         ${w.count != null ? `<span class="profile-weapon-count">${w.count}</span>` : ''}
-      </div>`;
+      </button>`;
   }).join('');
 }
 
@@ -95,15 +105,169 @@ function weaponChipsHtml(weapons) {
 // ledger-panel above it (title + content), so the two weapon grids read
 // as a matching pair sitting right below the service-record/campaigns
 // pair rather than a bolted-on extra.
-function weaponGridPanelHtml(title, weapons, emptyLabel) {
+function weaponGridPanelHtml(title, weapons, emptyLabel, bucket) {
   const body = (weapons && weapons.length)
-    ? `<div class="weapon-grid">${weaponChipsHtml(weapons)}</div>`
+    ? `<div class="weapon-grid">${weaponChipsHtml(weapons, bucket)}</div>`
     : `<p class="empty-state-inline">${escapeHtml(emptyLabel)}</p>`;
   return `
     <div class="weapon-grid-panel">
       <div class="weapon-grid-title">${escapeHtml(title)}</div>
       ${body}
     </div>`;
+}
+
+/* ---------- weapon → events hover card ----------
+   Each chip carries the closed events that weapon was played in (added
+   to the profile API's topWeapons entries). Hovering/focusing a chip
+   shows a fixed-position card so it never moves the page layout;
+   clicking a chip pins it for touch/keyboard use. Each row is a plain
+   link to the events page's existing #e/<id> deep link. */
+function closeWeaponEvents({ force = false } = {}) {
+  clearTimeout(weaponEventsHideTimer);
+  if (weaponEventsPinned && !force) return;
+  const anchor = weaponEventsAnchor;
+  const restoreFocus = weaponEventsEl && weaponEventsEl.contains(document.activeElement);
+  weaponEventsPinned = false;
+  if (anchor) anchor.setAttribute('aria-expanded', 'false');
+  weaponEventsAnchor = null;
+  if (restoreFocus && anchor) {
+    // Focus returns to the chip, but that focus handler would immediately
+    // reopen the card — suppress it for this one synchronous focus move.
+    weaponEventsSuppressFocus = true;
+    anchor.focus({ preventScroll: true });
+    weaponEventsSuppressFocus = false;
+  }
+  if (weaponEventsEl) {
+    weaponEventsEl.classList.remove('is-open', 'is-pinned');
+    weaponEventsEl.innerHTML = '';
+  }
+}
+
+function scheduleWeaponEventsClose() {
+  clearTimeout(weaponEventsHideTimer);
+  if (weaponEventsPinned) return;
+  weaponEventsHideTimer = setTimeout(() => closeWeaponEvents(), 140);
+}
+
+function positionWeaponEvents() {
+  if (!weaponEventsEl || !weaponEventsAnchor) return;
+  const rect = weaponEventsAnchor.getBoundingClientRect();
+  const card = weaponEventsEl;
+  card.style.visibility = 'hidden';
+  card.style.left = '0px';
+  card.style.top = '0px';
+  const w = card.offsetWidth;
+  const h = card.offsetHeight;
+  const gap = 8;
+  const margin = 12;
+  let left = rect.left + rect.width / 2 - w / 2;
+  left = Math.min(Math.max(margin, left), window.innerWidth - w - margin);
+  let top = rect.bottom + gap;
+  if (top + h > window.innerHeight - margin) top = rect.top - h - gap;
+  if (top < margin) top = Math.max(margin, window.innerHeight - h - margin);
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+  card.style.visibility = '';
+}
+
+function weaponEventsPopoverHtml(weapon) {
+  const events = Array.isArray(weapon.events) ? weapon.events : [];
+  const count = weapon.count != null ? weapon.count : events.length;
+  const rows = events.map(ev => `
+    <a class="profile-weapon-event" href="events.html#e/${encodeURIComponent(ev.id)}">
+      <span class="profile-weapon-event-date">${formatShortDate(ev.createdAt)}</span>
+      <span class="profile-weapon-event-title">${EVENT_TYPE_EMOJI[ev.type] || '📌'} ${escapeHtml(ev.title)}</span>
+    </a>`).join('');
+  return `
+    <div class="profile-weapon-events-head">
+      <span class="profile-weapon-events-title">${escapeHtml(weapon.name)}</span>
+      <span class="profile-weapon-events-count">${count} play${count === 1 ? '' : 's'}</span>
+    </div>
+    ${events.length
+      ? `<div class="profile-weapon-events-list">${rows}</div>`
+      : `<p class="profile-weapon-events-empty">No event history available.</p>`}
+    ${events.length ? `<div class="profile-weapon-events-hint">Click an event to open it</div>` : ''}`;
+}
+
+function ensureWeaponEventsEl() {
+  wireWeaponEventsGlobal();
+  if (weaponEventsEl) return weaponEventsEl;
+  const card = document.createElement('div');
+  card.className = 'profile-weapon-events';
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Events for this weapon');
+  card.addEventListener('mouseenter', () => clearTimeout(weaponEventsHideTimer));
+  card.addEventListener('mouseleave', () => { if (!weaponEventsPinned) scheduleWeaponEventsClose(); });
+  card.addEventListener('focusin', () => clearTimeout(weaponEventsHideTimer));
+  card.addEventListener('focusout', () => {
+    if (weaponEventsPinned) return;
+    setTimeout(() => {
+      if (!weaponEventsEl) return;
+      if (weaponEventsEl.contains(document.activeElement) || document.activeElement === weaponEventsAnchor) return;
+      scheduleWeaponEventsClose();
+    }, 0);
+  });
+  document.body.appendChild(card);
+  weaponEventsEl = card;
+  return card;
+}
+
+function wireWeaponEventsGlobal() {
+  if (weaponEventsGlobalWired) return;
+  weaponEventsGlobalWired = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeWeaponEvents({ force: true });
+  });
+  document.addEventListener('click', (e) => {
+    if (!weaponEventsPinned) return;
+    if (e.target.closest('.profile-weapon-chip')) return;
+    if (weaponEventsEl && weaponEventsEl.contains(e.target)) return;
+    closeWeaponEvents({ force: true });
+  });
+  window.addEventListener('scroll', () => {
+    if (weaponEventsEl && weaponEventsEl.classList.contains('is-open')) positionWeaponEvents();
+  }, { passive: true });
+  window.addEventListener('resize', () => {
+    if (weaponEventsEl && weaponEventsEl.classList.contains('is-open')) positionWeaponEvents();
+  });
+}
+
+function showWeaponEvents(chip, { pinned = false } = {}) {
+  const weapon = (PROFILE_WEAPON_BUCKETS[chip.dataset.bucket] || [])[Number(chip.dataset.index)];
+  if (!weapon) return;
+
+  clearTimeout(weaponEventsHideTimer);
+  if (weaponEventsAnchor && weaponEventsAnchor !== chip) {
+    weaponEventsAnchor.setAttribute('aria-expanded', 'false');
+  }
+  weaponEventsPinned = pinned;
+  weaponEventsAnchor = chip;
+  chip.setAttribute('aria-expanded', 'true');
+
+  const card = ensureWeaponEventsEl();
+  card.innerHTML = weaponEventsPopoverHtml(weapon);
+  card.classList.toggle('is-pinned', pinned);
+  card.classList.add('is-open');
+  // Keep the card immediately after its chip in the DOM so Tab moves
+  // from the chip straight into the event links.
+  if (card.previousElementSibling !== chip) chip.insertAdjacentElement('afterend', card);
+  positionWeaponEvents();
+}
+
+function wireWeaponChips() {
+  document.querySelectorAll('.profile-weapon-chip').forEach(chip => {
+    chip.addEventListener('mouseenter', () => showWeaponEvents(chip));
+    chip.addEventListener('mouseleave', () => { if (!weaponEventsPinned) scheduleWeaponEventsClose(); });
+    chip.addEventListener('focus', () => { if (!weaponEventsPinned && !weaponEventsSuppressFocus) showWeaponEvents(chip); });
+    chip.addEventListener('blur', () => {
+      if (!weaponEventsPinned && weaponEventsAnchor === chip) scheduleWeaponEventsClose();
+    });
+    chip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (weaponEventsAnchor === chip && weaponEventsPinned) closeWeaponEvents({ force: true });
+      else showWeaponEvents(chip, { pinned: true });
+    });
+  });
 }
 
 async function api(path, opts) {
@@ -223,10 +387,14 @@ function renderLedger(profile) {
 // profile.css, rather than living inline in the banner.
 function renderWeaponGrids(profile) {
   const weapons = document.getElementById('profile-weapons');
+  closeWeaponEvents({ force: true });
+  PROFILE_WEAPON_BUCKETS.PVP = profile.topWeaponsPvp || [];
+  PROFILE_WEAPON_BUCKETS.PVE = profile.topWeaponsPve || [];
   weapons.innerHTML = `
-    ${weaponGridPanelHtml('Most played in PVP', profile.topWeaponsPvp, 'No PVP weapon history yet.')}
-    ${weaponGridPanelHtml('Most played in PVE', profile.topWeaponsPve, 'No PVE weapon history yet.')}
+    ${weaponGridPanelHtml('Most played in PVP', PROFILE_WEAPON_BUCKETS.PVP, 'No PVP weapon history yet.', 'PVP')}
+    ${weaponGridPanelHtml('Most played in PVE', PROFILE_WEAPON_BUCKETS.PVE, 'No PVE weapon history yet.', 'PVE')}
   `;
+  wireWeaponChips();
 }
 
 function renderProfile(profile) {
