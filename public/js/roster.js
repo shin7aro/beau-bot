@@ -57,9 +57,10 @@ function rosterCardHtml(member) {
     </a>`;
 }
 
-// GM, then Right Hand, then Officers, then everyone else — each subgroup
-// already arrives from the API sorted (manual order first, alphabetical
-// after), so this is just a straight concatenation in rank order.
+// GM, then Right Hand, then Officers, then everyone else — the API already
+// sorts each tier by attendance (most present first), with manual order and
+// then name as tie-breakers, so this is just a straight concatenation in rank
+// order.
 function fullRosterList() {
   if (!rosterData) return [];
   return [...rosterData.gm, ...rosterData.rightHand, ...rosterData.officers, ...rosterData.members];

@@ -895,23 +895,51 @@ router.get('/api/discord-members', auth.requireOfficer, async (req, res) => {
 // building this off fetchDahaloMembers(), the already-filtered list.
 router.get('/api/roster', async (req, res) => {
   try {
-    const members = await fetchDahaloMembers();
-    const positions = await rosterStore.loadPositions();
+    const [members, positions, attendanceCounts] = await Promise.all([
+      fetchDahaloMembers(),
+      rosterStore.loadPositions(),
+      computeAttendanceCounts(),
+    ]);
+
+    const attendanceTotal = (userId) => {
+      const c = attendanceCounts.get(userId);
+      return c ? c.all.PVP + c.all.PVE + c.all.Gank : 0;
+    };
+
     const enriched = members.map((m) => {
       const entry = rosterStore.getEntry(positions, m.id);
-      return { id: m.id, username: m.username, avatar: m.avatar, tier: entry.tier, order: entry.order };
+      return {
+        id: m.id,
+        username: m.username,
+        avatar: m.avatar,
+        tier: entry.tier,
+        order: entry.order,
+        attendance: attendanceTotal(m.id),
+      };
     });
 
+    // Within each tier, the people who show up most come first. Manual
+    // hierarchy order (and then name) only breaks attendance ties.
     const byTier = (tier) =>
       enriched
         .filter((m) => m.tier === tier)
-        .sort((a, b) => a.order - b.order || a.username.localeCompare(b.username));
+        .sort((a, b) => b.attendance - a.attendance || a.order - b.order || a.username.localeCompare(b.username));
+
+    // Attendance is used only as a sort key here; the roster endpoint is
+    // public, so keep the exact counts out of the response.
+    const publicMember = (m) => ({
+      id: m.id,
+      username: m.username,
+      avatar: m.avatar,
+      tier: m.tier,
+      order: m.order,
+    });
 
     res.json({
-      gm: byTier('gm'),
-      rightHand: byTier('right_hand'),
-      officers: byTier('officer'),
-      members: byTier('member'),
+      gm: byTier('gm').map(publicMember),
+      rightHand: byTier('right_hand').map(publicMember),
+      officers: byTier('officer').map(publicMember),
+      members: byTier('member').map(publicMember),
     });
   } catch (err) {
     console.error(err);
@@ -1028,6 +1056,38 @@ const LEGACY_EVENT_TYPE_BUCKET = {
 function attendanceBucketFor(type) {
   if (eventsStore.EVENT_TYPES.includes(type)) return type;
   return LEGACY_EVENT_TYPE_BUCKET[type] || null;
+}
+
+// Guild-wide attendance tally in one pass over the event list. Shared by the
+// officer leaderboard and the public roster ordering, so both use the exact
+// same rule: closed, non-canceled events where the member signed up and was
+// not marked as a no-show.
+async function computeAttendanceCounts() {
+  const events = await eventsStore.loadEvents();
+  const weekCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const monthCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  // userId -> { all, week, month }, each a {PVP,PVE,Gank} counter.
+  const counts = new Map();
+  const emptyBucket = () => ({ PVP: 0, PVE: 0, Gank: 0 });
+
+  for (const event of Object.values(events)) {
+    if (!event.closed) continue;
+    if (event.cancelled) continue;
+    const bucket = attendanceBucketFor(event.type);
+    if (!bucket) continue;
+    const noShows = new Set(event.noShows || []);
+    const createdAt = event.createdAt || 0;
+    for (const userId of eventsStore.getSignedUpUserIds(event)) {
+      if (noShows.has(userId)) continue;
+      if (!counts.has(userId)) counts.set(userId, { all: emptyBucket(), week: emptyBucket(), month: emptyBucket() });
+      const c = counts.get(userId);
+      c.all[bucket] += 1;
+      if (createdAt >= monthCutoff) c.month[bucket] += 1;
+      if (createdAt >= weekCutoff) c.week[bucket] += 1;
+    }
+  }
+
+  return counts;
 }
 
 // Attendance only counts CLOSED events — `noShows` is only known once an
@@ -1195,32 +1255,7 @@ router.get('/api/profile/:userId', auth.requireMember, async (req, res) => {
 // event list instead of one member at a time — computeProfileStats stays
 // as-is for the single-member profile page, this is the guild-wide view.
 async function computeAttendanceLeaderboard() {
-  const events = await eventsStore.loadEvents();
-  const weekCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const monthCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  // userId -> { all, week, month }, each a {PVP,PVE,Gank} counter — same
-  // single-pass-over-events approach as computeProfileStats, just tallied
-  // for every member at once instead of one at a time.
-  const counts = new Map();
-  const emptyBucket = () => ({ PVP: 0, PVE: 0, Gank: 0 });
-
-  for (const event of Object.values(events)) {
-    if (!event.closed) continue;
-    if (event.cancelled) continue;
-    const bucket = attendanceBucketFor(event.type);
-    if (!bucket) continue;
-    const noShows = new Set(event.noShows || []);
-    const createdAt = event.createdAt || 0;
-    for (const userId of eventsStore.getSignedUpUserIds(event)) {
-      if (noShows.has(userId)) continue;
-      if (!counts.has(userId)) counts.set(userId, { all: emptyBucket(), week: emptyBucket(), month: emptyBucket() });
-      const c = counts.get(userId);
-      c.all[bucket] += 1;
-      if (createdAt >= monthCutoff) c.month[bucket] += 1;
-      if (createdAt >= weekCutoff) c.week[bucket] += 1;
-    }
-  }
-
+  const counts = await computeAttendanceCounts();
   const members = await fetchDahaloMembers();
   const positions = await rosterStore.loadPositions();
   const withTotal = (b) => ({ ...b, total: b.PVP + b.PVE + b.Gank });
