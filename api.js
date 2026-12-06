@@ -1058,6 +1058,10 @@ function attendanceBucketFor(type) {
   return LEGACY_EVENT_TYPE_BUCKET[type] || null;
 }
 
+function emptyAttendanceBucket() {
+  return { PVP: 0, PVE: 0, Gank: 0 };
+}
+
 // Guild-wide attendance tally in one pass over the event list. Shared by the
 // officer leaderboard and the public roster ordering, so both use the exact
 // same rule: closed, non-canceled events where the member signed up and was
@@ -1068,7 +1072,6 @@ async function computeAttendanceCounts() {
   const monthCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
   // userId -> { all, week, month }, each a {PVP,PVE,Gank} counter.
   const counts = new Map();
-  const emptyBucket = () => ({ PVP: 0, PVE: 0, Gank: 0 });
 
   for (const event of Object.values(events)) {
     if (!event.closed) continue;
@@ -1079,7 +1082,7 @@ async function computeAttendanceCounts() {
     const createdAt = event.createdAt || 0;
     for (const userId of eventsStore.getSignedUpUserIds(event)) {
       if (noShows.has(userId)) continue;
-      if (!counts.has(userId)) counts.set(userId, { all: emptyBucket(), week: emptyBucket(), month: emptyBucket() });
+      if (!counts.has(userId)) counts.set(userId, { all: emptyAttendanceBucket(), week: emptyAttendanceBucket(), month: emptyAttendanceBucket() });
       const c = counts.get(userId);
       c.all[bucket] += 1;
       if (createdAt >= monthCutoff) c.month[bucket] += 1;
@@ -1261,7 +1264,7 @@ async function computeAttendanceLeaderboard() {
   const withTotal = (b) => ({ ...b, total: b.PVP + b.PVE + b.Gank });
 
   const rows = members.map((m) => {
-    const c = counts.get(m.id) || { all: emptyBucket(), week: emptyBucket(), month: emptyBucket() };
+    const c = counts.get(m.id) || { all: emptyAttendanceBucket(), week: emptyAttendanceBucket(), month: emptyAttendanceBucket() };
     return {
       id: m.id,
       username: m.username,
