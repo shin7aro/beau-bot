@@ -104,6 +104,8 @@ function addRosterFields(embed, rosterLines, heading) {
   flush();
 }
 
+const FOOTER_PAD_TARGET = 75;
+
 function buildEmbed(event, guild) {
   const activityEmoji = EVENT_TYPE_EMOJI[event.type] || '🔷';
   const siteUrl = eventSiteUrl(event);
@@ -175,11 +177,19 @@ function buildEmbed(event, guild) {
   if (event.cancelled) flags.push('🚫 Canceled');
   if (event.closed) flags.push('❌ Closed');
 
-  embed.setFooter({
-    text: `${event.type} • ${totalSigned}/${allRows.length} signed up • ID: ${event.id}${
-      flags.length ? ' • ' + flags.join(' • ') : ''
-    }`,
-  });
+  // Discord sizes an embed to its content, so a short roster renders as a
+  // narrow box. The footer is padded with invisible Braille-blank characters
+  // (U+2800 — not trimmed, not wrapped at spaces) up to a fixed length so the
+  // embed always stretches to full width. Padding the footer (instead of
+  // adding a blank description line) costs no extra line in the description,
+  // which matters because long rosters already run into Discord's line limit.
+  // Tune FOOTER_PAD_TARGET: raise it if the box is still narrow, lower it if
+  // the footer wraps onto a second line.
+  const footerText = `${event.type} • ${totalSigned}/${allRows.length} signed up • ID: ${event.id}${
+    flags.length ? ' • ' + flags.join(' • ') : ''
+  }`;
+  const footerPad = '\u2800'.repeat(Math.max(0, FOOTER_PAD_TARGET - footerText.length));
+  embed.setFooter({ text: footerText + footerPad });
 
   return embed;
 }
