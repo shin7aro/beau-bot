@@ -72,20 +72,20 @@ function startMs(event) {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
-// Multi-line embed value. Each member's Discord client replaces the <t:>
-// tags with their own local date/time and a live relative countdown, while
-// the UTC line stays identical for everyone.
+// One-line embed value. Each member's Discord client replaces the <t:> tags
+// with their own local date/time and a live relative countdown. UTC stays on
+// the site only.
 function forDiscordEmbed(event) {
   const ms = startMs(event);
   if (!ms) return (event && event.time) || '';
-  return `${discordTimestamp(ms, 'f')} (${discordTimestamp(ms, 'R')})\n${formatUtcDateTime(ms)}`;
+  return `${discordTimestamp(ms, 'f')} (${discordTimestamp(ms, 'R')})`;
 }
 
 // One-line version for regular message content (e.g. reminders).
 function forDiscordInline(event) {
   const ms = startMs(event);
   if (!ms) return (event && event.time) || '';
-  return `${discordTimestamp(ms, 'f')} (${discordTimestamp(ms, 'R')}) · ${formatUtcDateTime(ms)}`;
+  return `${discordTimestamp(ms, 'f')} (${discordTimestamp(ms, 'R')})`;
 }
 
 module.exports = {

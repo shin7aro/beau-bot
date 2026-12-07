@@ -64,12 +64,60 @@ function roleEmojiForButton(guild, category) {
 }
 
 // ---------- embed + components builders ----------
+const SITE_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const MAX_FIELD_VALUE = 1024;
+
+function eventSiteUrl(event) {
+  return SITE_URL ? `${SITE_URL}/events.html#e/${encodeURIComponent(event.id)}` : null;
+}
+
+// The roster used to be the embed description, but Discord always renders
+// the description above the fields. To put Time/Mass/Sets/Comp above the
+// roster, the roster has to become one or more fields. Fields cap at 1024
+// characters, so split on line boundaries when a big event needs it.
+function addRosterFields(embed, rosterLines, heading) {
+  let current = '';
+  let headingRemaining = heading || '';
+  const flush = () => {
+    if (current) {
+      embed.addFields({ name: headingRemaining || '\u200b', value: current });
+      headingRemaining = '';
+      current = '';
+    }
+  };
+
+  for (const line of rosterLines) {
+    if (line.length > MAX_FIELD_VALUE) {
+      flush();
+      for (let i = 0; i < line.length; i += MAX_FIELD_VALUE) {
+        embed.addFields({ name: headingRemaining || '\u200b', value: line.slice(i, i + MAX_FIELD_VALUE) });
+        headingRemaining = '';
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > MAX_FIELD_VALUE) flush();
+    current = current ? `${current}\n${line}` : line;
+  }
+  flush();
+}
+
 function buildEmbed(event, guild) {
   const activityEmoji = EVENT_TYPE_EMOJI[event.type] || '🔷';
+  const siteUrl = eventSiteUrl(event);
   const embed = new EmbedBuilder()
     .setColor(0xe74c3c)
-    .setTitle(`${activityEmoji} ${event.title}`)
-    .addFields({ name: '🕒 Time', value: eventTime.forDiscordEmbed(event) });
+    .setTitle(`${activityEmoji} ${event.title}`);
+
+  // Discord footers cannot contain clickable links; the title carries the
+  // site URL instead.
+  if (siteUrl) embed.setURL(siteUrl);
+
+  // Time lives in the description so it sits directly under the title; the
+  // rest of the metadata goes in fields, which Discord always renders after
+  // the description. That keeps the roster below Comp.
+  embed.setDescription(`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`);
 
   if (event.mass) embed.addFields({ name: '📍 Mass', value: event.mass, inline: true });
   if (event.sets) embed.addFields({ name: '🎒 Sets', value: event.sets, inline: true });
@@ -102,27 +150,17 @@ function buildEmbed(event, guild) {
     rosterLines.push(`${roleEmoji}-${label} : ${status}`);
   }
 
-  if (rosterLines.length > 0) {
-    embed.setDescription(rosterLines.join('\n'));
-  }
-
-  if (event.compLabel) {
-    embed.addFields({
-      name: '🔗 Builds',
-      value: `Composition: **${event.compLabel}** — see exact builds/icons on [the war ledger](${comps.BUILDS_LINK})`,
-    });
-  }
+  addRosterFields(embed, rosterLines, event.compLabel ? 'Comp :' : null);
 
   const flags = [];
   if (event.cancelled) flags.push('🚫 Canceled');
   if (event.closed) flags.push('❌ Closed');
 
   embed.setFooter({
-    text: `${event.type} • ${totalSigned} signed up • Organized by ${event.organizerTag} • ID: ${event.id}${
+    text: `${event.type} • ${totalSigned} signed up • ID: ${event.id}${
       flags.length ? ' • ' + flags.join(' • ') : ''
     }`,
   });
-  embed.setTimestamp(event.createdAt);
 
   return embed;
 }
