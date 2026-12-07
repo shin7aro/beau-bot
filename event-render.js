@@ -65,16 +65,17 @@ function roleEmojiForButton(guild, category) {
 
 // ---------- embed + components builders ----------
 const SITE_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const MAX_DESCRIPTION = 4096;
 const MAX_FIELD_VALUE = 1024;
 
 function eventSiteUrl(event) {
   return SITE_URL ? `${SITE_URL}/events.html#e/${encodeURIComponent(event.id)}` : null;
 }
 
-// The roster used to be the embed description, but Discord always renders
-// the description above the fields. To put Time/Mass/Sets/Comp above the
-// roster, the roster has to become one or more fields. Fields cap at 1024
-// characters, so split on line boundaries when a big event needs it.
+// Fallback for exceptionally large events: fields cap at 1024 characters,
+// so the roster is split on line boundaries. In the normal path everything
+// lives in the 4096-character description instead, because Discord inserts
+// visible spacing between fields and that looked like a missing roster slot.
 function addRosterFields(embed, rosterLines, heading) {
   let current = '';
   let headingRemaining = heading || '';
@@ -114,14 +115,6 @@ function buildEmbed(event, guild) {
   // site URL instead.
   if (siteUrl) embed.setURL(siteUrl);
 
-  // Time lives in the description so it sits directly under the title; the
-  // rest of the metadata goes in fields, which Discord always renders after
-  // the description. That keeps the roster below Comp.
-  embed.setDescription(`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`);
-
-  if (event.mass) embed.addFields({ name: '📍 Mass', value: event.mass, inline: true });
-  if (event.sets) embed.addFields({ name: '🎒 Sets', value: event.sets, inline: true });
-
   let totalSigned = 0;
 
   // One continuous, numbered roster across every role — no per-role header,
@@ -150,7 +143,28 @@ function buildEmbed(event, guild) {
     rosterLines.push(`${roleEmoji}-${label} : ${status}`);
   }
 
-  addRosterFields(embed, rosterLines, event.compLabel ? 'Comp :' : null);
+  // Keep the whole body in one description block so Discord never draws a
+  // field boundary through the roster. If an extreme event exceeds the
+  // 4096-character description limit, fall back to metadata + roster fields.
+  const metaParts = [];
+  if (event.mass) metaParts.push(`**📍 Mass :** ${event.mass}`);
+  if (event.sets) metaParts.push(`**🎒 Sets :** ${event.sets}`);
+
+  const rosterText = rosterLines.join('\n');
+  const descriptionParts = [`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`];
+  if (metaParts.length) descriptionParts.push(metaParts.join('   •   '));
+  if (event.compLabel) descriptionParts.push('**Comp :**');
+  if (rosterText) descriptionParts.push(rosterText);
+  const fullDescription = descriptionParts.join('\n');
+
+  if (fullDescription.length <= MAX_DESCRIPTION) {
+    embed.setDescription(fullDescription);
+  } else {
+    embed.setDescription(`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`);
+    if (event.mass) embed.addFields({ name: '📍 Mass', value: event.mass, inline: true });
+    if (event.sets) embed.addFields({ name: '🎒 Sets', value: event.sets, inline: true });
+    addRosterFields(embed, rosterLines, event.compLabel ? 'Comp :' : null);
+  }
 
   const flags = [];
   if (event.cancelled) flags.push('🚫 Canceled');
