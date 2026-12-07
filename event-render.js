@@ -128,7 +128,8 @@ function buildEmbed(event, guild) {
   for (const row of allRows) {
     if (row.signedUserId) totalSigned++;
     if (hasMultipleParties && row.party !== lastParty) {
-      if (lastParty !== null) rosterLines.push('');
+      // Keep parties together — a blank line here costs a line Discord may
+      // not have room for on long rosters.
       rosterLines.push(`**Party ${row.party + 1}**`);
       lastParty = row.party;
     }
@@ -151,9 +152,13 @@ function buildEmbed(event, guild) {
   if (event.sets) metaParts.push(`**🎒 Sets :** ${event.sets}`);
 
   const rosterText = rosterLines.join('\n');
+  // Keep the header compact: Mass/Sets and Comp share one line. Long
+  // two-party rosters were hitting Discord's practical line limit, and the
+  // last rows were clipped even though the description was under 4096 chars.
+  const headerParts = [...metaParts];
+  if (event.compLabel) headerParts.push('**Comp :**');
   const descriptionParts = [`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`];
-  if (metaParts.length) descriptionParts.push(metaParts.join('   •   '));
-  if (event.compLabel) descriptionParts.push('**Comp :**');
+  if (headerParts.length) descriptionParts.push(headerParts.join('   •   '));
   if (rosterText) descriptionParts.push(rosterText);
   const fullDescription = descriptionParts.join('\n');
 
