@@ -162,16 +162,24 @@ function buildEmbed(event, guild) {
   const descriptionParts = [`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`];
   if (headerParts.length) descriptionParts.push(headerParts.join('   •   '));
   if (rosterText) descriptionParts.push(rosterText);
+  // Optional caption for the GIF at the bottom of the embed (see below).
+  const gifCaptionLine = event.gifUrl && event.gifCaption ? `*${event.gifCaption}*` : '';
+  if (gifCaptionLine) descriptionParts.push(gifCaptionLine);
   const fullDescription = descriptionParts.join('\n');
 
   if (fullDescription.length <= MAX_DESCRIPTION) {
     embed.setDescription(fullDescription);
   } else {
     embed.setDescription(`**🕒 Time :** ${eventTime.forDiscordEmbed(event)}`);
+    if (gifCaptionLine) embed.addFields({ name: '\u200b', value: gifCaptionLine });
     if (event.mass) embed.addFields({ name: '📍 Mass', value: event.mass, inline: true });
     if (event.sets) embed.addFields({ name: '🎒 Sets', value: event.sets, inline: true });
     addRosterFields(embed, rosterLines, event.compLabel ? 'Comp :' : null);
   }
+
+  // Optional per-event GIF, shown below the roster. Discord animates GIFs
+  // set through setImage() when given as a direct URL.
+  if (event.gifUrl) embed.setImage(event.gifUrl);
 
   const flags = [];
   if (event.cancelled) flags.push('🚫 Canceled');

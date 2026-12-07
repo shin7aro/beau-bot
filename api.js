@@ -620,6 +620,8 @@ function summarizeEvent(event) {
     startsAt: event.startsAt || null,
     mass: event.mass,
     sets: event.sets,
+    gifUrl: event.gifUrl || null,
+    gifCaption: event.gifCaption || null,
     closed: event.closed,
     cancelled: event.cancelled || false,
     organizerTag: event.organizerTag,
@@ -1515,6 +1517,29 @@ router.delete('/api/loot/:id', auth.requireOfficer, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ── EVENT GIF (Shin7aro-only test) ─────────────────────────────────────
+// Optional GIF + caption shown at the end of an event's Discord embed. Only
+// the emoji admin (Shin7aro) can set it — enforced here, not just by hiding
+// the form fields, so nobody else can send gifUrl/gifCaption by hand.
+// Returns { gifUrl, gifCaption } (only the keys that were actually sent) or
+// { error } if the URL isn't a plain https link.
+function parseEventGif(body, user) {
+  const out = {};
+  if (!auth.isEmojiAdmin(user)) return out;
+  const { gifUrl, gifCaption } = body || {};
+  if (gifUrl !== undefined) {
+    const url = String(gifUrl || '').trim();
+    if (url) {
+      let ok = url.length <= 2000;
+      try { ok = ok && new URL(url).protocol === 'https:'; } catch { ok = false; }
+      if (!ok) return { error: 'The GIF link must be a direct https:// image link.' };
+    }
+    out.gifUrl = url;
+  }
+  if (gifCaption !== undefined) out.gifCaption = String(gifCaption || '').trim().slice(0, 200);
+  return out;
+}
+
 router.post('/api/events', auth.requireOfficer, async (req, res) => {
   const client = requireDiscordClient(res);
   if (!client) return;
@@ -1539,6 +1564,9 @@ router.post('/api/events', auth.requireOfficer, async (req, res) => {
     return res.status(400).json({ error: 'Provide compKey, categories, or compositionRaw.' });
   }
 
+  const gif = parseEventGif(req.body, req.user);
+  if (gif.error) return res.status(400).json({ error: gif.error });
+
   const meta = {
     type,
     title: title && title.trim() ? title.trim() : type,
@@ -1546,6 +1574,8 @@ router.post('/api/events', auth.requireOfficer, async (req, res) => {
     startsAt,
     mass,
     sets,
+    gifUrl: gif.gifUrl,
+    gifCaption: gif.gifCaption,
     organizerId: req.user.id,
     organizerTag: req.user.username,
     channelId,
@@ -1632,6 +1662,10 @@ router.put('/api/events/:id', auth.requireOfficer, async (req, res) => {
     }
     if (mass !== undefined) patch.mass = mass;
     if (sets !== undefined) patch.sets = sets;
+    const gif = parseEventGif(req.body, req.user);
+    if (gif.error) return res.status(400).json({ error: gif.error });
+    if (gif.gifUrl !== undefined) patch.gifUrl = gif.gifUrl;
+    if (gif.gifCaption !== undefined) patch.gifCaption = gif.gifCaption;
     eventsStore.applyMetaEdits(event, patch);
 
     let dropped = [];

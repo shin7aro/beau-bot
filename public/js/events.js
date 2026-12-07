@@ -1340,6 +1340,15 @@ async function openEventForm(mode) {
         <input type="text" id="ef-sets" placeholder="1+0" value="${escapeHtml(e ? e.sets || '' : '')}">
       </div>
     </div>
+    ${window.SITE_AUTH && window.SITE_AUTH.emojiAdmin ? `
+      <div class="modal-field">
+        <label>GIF link <span class="modal-hint">(test — only you see this)</span></label>
+        <input type="text" id="ef-gif-url" placeholder="https://.../something.gif" value="${escapeHtml(e ? e.gifUrl || '' : '')}">
+      </div>
+      <div class="modal-field">
+        <label>GIF description</label>
+        <input type="text" id="ef-gif-caption" maxlength="200" placeholder="Shown above the GIF in Discord" value="${escapeHtml(e ? e.gifCaption || '' : '')}">
+      </div>` : ''}
     ${!isEdit ? `
       <div class="modal-field">
         <label>Channel</label>
@@ -1411,6 +1420,13 @@ async function submitEventForm(isEdit) {
   }
 
   const body = { type, title, mass, sets };
+  // Shin7aro-only GIF fields — only sent when the inputs exist, so editing
+  // as anyone else never touches an event's saved GIF.
+  const gifUrlInput = document.getElementById('ef-gif-url');
+  if (gifUrlInput) {
+    body.gifUrl = gifUrlInput.value.trim();
+    body.gifCaption = document.getElementById('ef-gif-caption').value.trim();
+  }
   if (startsAt) body.startsAt = startsAt;
   else body.time = legacyTime;
   if (!isEdit) body.channelId = document.getElementById('ef-channel').value;

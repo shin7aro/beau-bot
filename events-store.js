@@ -133,7 +133,7 @@ function getMissingRolesSummary(event) {
 
 // ---------- creation ----------
 
-function baseMetaFrom({ type, title, time, startsAt, mass, sets, organizerId, organizerTag, channelId, guildId }) {
+function baseMetaFrom({ type, title, time, startsAt, mass, sets, gifUrl, gifCaption, organizerId, organizerTag, channelId, guildId }) {
   const startsAtMs = Number(startsAt);
   return {
     type,
@@ -142,6 +142,8 @@ function baseMetaFrom({ type, title, time, startsAt, mass, sets, organizerId, or
     startsAt: Number.isFinite(startsAtMs) && startsAtMs > 0 ? startsAtMs : null,
     mass: mass || null, // optional meeting point / portal, shown like the reference tool's "Mass" field
     sets: sets || null, // optional gear reminder, e.g. "1+0", shown like the reference tool's "Sets" field
+    gifUrl: gifUrl || null, // optional GIF shown at the end of the Discord embed (Shin7aro-only test, see api.js)
+    gifCaption: gifCaption || null, // optional short text shown above that GIF
     organizerId,
     organizerTag,
     channelId,
@@ -235,7 +237,7 @@ function applyRawTextCategories(event, compositionRaw, guild) {
 // ---------- editing ----------
 
 const EDITABLE_META_FIELDS = ['title', 'time', 'type'];
-const EDITABLE_OPTIONAL_META_FIELDS = ['mass', 'sets']; // allowed to be cleared with an empty string
+const EDITABLE_OPTIONAL_META_FIELDS = ['mass', 'sets', 'gifUrl', 'gifCaption']; // allowed to be cleared with an empty string
 
 function applyMetaEdits(event, patch) {
   for (const field of EDITABLE_META_FIELDS) {
