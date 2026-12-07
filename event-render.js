@@ -157,6 +157,16 @@ function buildEmbed(event, guild) {
   if (rosterText) descriptionParts.push(rosterText);
   const fullDescription = descriptionParts.join('\n');
 
+  const partyCounts = allRows.reduce((counts, row) => {
+    counts[row.party] = (counts[row.party] || 0) + 1;
+    return counts;
+  }, {});
+  console.log(
+    `[event-render] event=${event.id || '(new)'} rows=${allRows.length} ` +
+    `parties=${JSON.stringify(partyCounts)} desc=${fullDescription.length} ` +
+    `fields=${fullDescription.length > MAX_DESCRIPTION ? 'fallback' : 'description'}`
+  );
+
   if (fullDescription.length <= MAX_DESCRIPTION) {
     embed.setDescription(fullDescription);
   } else {
@@ -171,7 +181,7 @@ function buildEmbed(event, guild) {
   if (event.closed) flags.push('❌ Closed');
 
   embed.setFooter({
-    text: `${event.type} • ${totalSigned} signed up • ID: ${event.id}${
+    text: `${event.type} • ${totalSigned}/${allRows.length} signed up • ID: ${event.id}${
       flags.length ? ' • ' + flags.join(' • ') : ''
     }`,
   });
