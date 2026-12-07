@@ -29,6 +29,8 @@ const themeStore = require('./theme-store');
 const userPrefs = require('./user-prefs-store');
 const vodStore = require('./vod-store');
 const vodWs = require('./vod-ws');
+const announcementsStore = require('./announcements-store');
+const announcementRender = require('./announcement-render');
 
 const router = express.Router();
 router.use(cookieParser());
@@ -2216,6 +2218,183 @@ router.delete('/api/vod/requests/:id', auth.requireOfficer, async (req, res) => 
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to delete that VOD request.' });
+  }
+});
+
+// ── ANNOUNCEMENTS (Shin7aro-only) ───────────────────────────────────────
+// Everything below is requireEmojiAdmin (the same single-account gate as
+// the Emoji Linking / Spell Picker pages). The poster's identity is stored
+// with each record but is only ever returned by these routes — it is never
+// put on the Discord embed and never logged to the shared activity history
+// (activityStore), which other admins can read.
+
+const ANNOUNCEMENT_ID_RE = /^\d{5,25}$/;
+
+// Same https-only + Giphy-page-link handling as the event GIF field.
+function cleanGifUrl(raw) {
+  const url = String(raw || '').trim();
+  if (!url) return { url: '' };
+  let ok = url.length <= 2000;
+  try { ok = ok && new URL(url).protocol === 'https:'; } catch { ok = false; }
+  if (!ok) return { error: 'The GIF link must be a direct https:// image link.' };
+  return { url: normalizeGifUrl(url) };
+}
+
+// Everything the form needs in one call: every channel the bot can post in
+// (no allow-list, unlike the events form), every role, and the Dahalo
+// members for the "ping a person" picker.
+router.get('/api/announcements/options', auth.requireEmojiAdmin, async (req, res) => {
+  const client = requireDiscordClient(res);
+  if (!client) return;
+  try {
+    const guild = client.guilds.cache.get(process.env.GUILD_ID);
+    if (!guild) return res.status(500).json({ error: "The bot can't see the guild." });
+    const me = guild.members.me;
+
+    const channels = [...guild.channels.cache.values()]
+      .filter((c) => c.type === 0 || c.type === 5)
+      .filter((c) => {
+        if (!me) return true;
+        const perms = c.permissionsFor(me);
+        return perms ? perms.has(['ViewChannel', 'SendMessages', 'EmbedLinks']) : false;
+      })
+      .sort(
+        (a, b) =>
+          ((a.parent ? a.parent.rawPosition : -1) - (b.parent ? b.parent.rawPosition : -1)) ||
+          (a.rawPosition - b.rawPosition)
+      )
+      .map((c) => ({ id: c.id, name: c.name, category: c.parent ? c.parent.name : null }));
+
+    const roles = [...guild.roles.cache.values()]
+      .filter((r) => r.id !== guild.id && !r.managed)
+      .sort((a, b) => b.position - a.position)
+      .map((r) => ({ id: r.id, name: r.name, color: r.hexColor }));
+
+    const members = await fetchDahaloMembers().catch(() => []);
+    res.json({ channels, roles, members: members.map((m) => ({ id: m.id, username: m.username })) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load announcement options.' });
+  }
+});
+
+router.get('/api/announcements', auth.requireEmojiAdmin, async (req, res) => {
+  try {
+    const all = await announcementsStore.loadAnnouncements();
+    res.json(Object.values(all).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load announcements.' });
+  }
+});
+
+router.post('/api/announcements', auth.requireEmojiAdmin, async (req, res) => {
+  const client = requireDiscordClient(res);
+  if (!client) return;
+
+  try {
+    const guild = client.guilds.cache.get(process.env.GUILD_ID);
+    if (!guild) return res.status(500).json({ error: "The bot can't see the guild." });
+
+    const { pings: pingsRaw, text: textRaw, gifUrl: gifUrlRaw, gifCaption: gifCaptionRaw, channelId } = req.body || {};
+
+    // Pings: users, roles, @everyone, @here — validated and de-duplicated.
+    const members = await fetchDahaloMembers().catch(() => []);
+    const pings = [];
+    const seen = new Set();
+    for (const p of Array.isArray(pingsRaw) ? pingsRaw.slice(0, 50) : []) {
+      if (!p || typeof p !== 'object') continue;
+      let ping = null;
+      if (p.type === 'everyone') ping = { type: 'everyone', label: '@everyone' };
+      else if (p.type === 'here') ping = { type: 'here', label: '@here' };
+      else if (p.type === 'role' && ANNOUNCEMENT_ID_RE.test(String(p.id))) {
+        const role = guild.roles.cache.get(String(p.id));
+        if (!role) continue;
+        ping = { type: 'role', id: role.id, label: `@${role.name}` };
+      } else if (p.type === 'user' && ANNOUNCEMENT_ID_RE.test(String(p.id))) {
+        const member = members.find((m) => m.id === String(p.id));
+        ping = { type: 'user', id: String(p.id), label: member ? `@${member.username}` : `@${p.id}` };
+      }
+      if (!ping) continue;
+      const key = `${ping.type}:${ping.id || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pings.push(ping);
+    }
+
+    const text = String(textRaw || '').replace(/\r\n/g, '\n').trim();
+    const gif = cleanGifUrl(gifUrlRaw);
+    if (gif.error) return res.status(400).json({ error: gif.error });
+    const gifCaption = String(gifCaptionRaw || '').trim().slice(0, 200);
+    if (!text && !gif.url) return res.status(400).json({ error: 'Write something or add a GIF first.' });
+
+    const channel = ANNOUNCEMENT_ID_RE.test(String(channelId)) ? guild.channels.cache.get(String(channelId)) : null;
+    if (!channel || (channel.type !== 0 && channel.type !== 5)) {
+      return res.status(400).json({ error: 'Pick a channel to post in.' });
+    }
+
+    const record = {
+      id: null,
+      guildId: guild.id,
+      channelId: channel.id,
+      channelName: channel.name,
+      pings,
+      text,
+      gifUrl: gif.url || null,
+      gifCaption: gif.url && gifCaption ? gifCaption : null,
+      createdAt: Date.now(),
+      posterId: req.user.id,
+      posterTag: req.user.username,
+    };
+
+    if (announcementRender.buildDescription(record).length > announcementRender.MAX_DESCRIPTION) {
+      return res.status(400).json({ error: "That's too long for one Discord embed (4096 characters max). Shorten it a bit." });
+    }
+
+    let message;
+    try {
+      message = await channel.send(announcementRender.buildAnnouncementMessage(record));
+    } catch (err) {
+      console.error('Failed to post announcement to Discord', err);
+      return res.status(400).json({ error: "Couldn't post to that channel — check the bot has access to it." });
+    }
+
+    record.id = message.id;
+    const all = await announcementsStore.loadAnnouncements();
+    all[record.id] = record;
+    await announcementsStore.saveAnnouncements(all);
+    // Intentionally NOT logged to activityStore — that history shows
+    // usernames to other admins, and who posted must stay private.
+    res.status(201).json(record);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to post the announcement.' });
+  }
+});
+
+// Removes the announcement from the site AND deletes the Discord message
+// (best-effort — if the message is already gone, the record is still removed).
+router.delete('/api/announcements/:id', auth.requireEmojiAdmin, async (req, res) => {
+  try {
+    const all = await announcementsStore.loadAnnouncements();
+    const record = all[req.params.id];
+    if (!record) return res.status(404).json({ error: 'Announcement not found.' });
+
+    if (discordClient && discordClient.isReady && discordClient.isReady()) {
+      try {
+        const channel = await discordClient.channels.fetch(record.channelId);
+        await channel.messages.delete(record.id);
+      } catch (e) {
+        console.error('Could not delete announcement message (already gone?)', e.message);
+      }
+    }
+
+    delete all[record.id];
+    await announcementsStore.saveAnnouncements(all);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete the announcement.' });
   }
 });
 

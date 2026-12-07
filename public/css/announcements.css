@@ -1,0 +1,145 @@
+/* ─────────────────────────────────────────
+   ANNOUNCEMENTS — Shin7aro-only page that posts
+   embeds to Discord. Builds on tokens + shared
+   classes (.controls, .comp-add-btn, .modal-*,
+   .empty-state) from base.css / builds.css.
+───────────────────────────────────────── */
+
+/* ---------- list ---------- */
+.ann-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  align-content: start; align-items: start;
+  gap: 14px; padding: 14px 24px 24px;
+  overflow-y: auto; flex: 1; min-height: 0;
+}
+.ann-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; display: flex; flex-direction: column; gap: 10px; cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.ann-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.ann-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.ann-channel { color: var(--ink); font-weight: 700; }
+.ann-date { color: var(--ink-faint); }
+.ann-snippet {
+  font-size: 13px; color: var(--ink-dim); line-height: 1.5;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ann-card-gif { width: 100%; max-height: 140px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.ann-card-foot { font-size: 11.5px; color: var(--ink-faint); }
+.ann-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.ann-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  color: var(--accent); background: var(--accent-dim); border: 1px solid transparent;
+}
+
+/* ---------- modal ---------- */
+.ann-modal-card { max-width: 700px; }
+.ann-meta { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
+.ann-meta dt { color: var(--ink-faint); font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; align-self: center; }
+.ann-meta dd { margin: 0; color: var(--ink); }
+.ann-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px;
+  color: var(--ink-dim); font: inherit; font-size: 12.5px; font-weight: 600; padding: 9px 14px;
+  cursor: pointer; text-decoration: none;
+}
+.ann-btn:hover { color: var(--ink); border-color: var(--accent); }
+.ann-btn.danger:hover { color: var(--dps); border-color: var(--dps); }
+.ann-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ---------- ping picker ---------- */
+.ann-ping-box {
+  position: relative; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px;
+}
+.ann-ping-box:focus-within { border-color: var(--accent); }
+.ann-ping-box input {
+  flex: 1; min-width: 140px; background: transparent !important; border: none !important;
+  padding: 4px 2px !important; outline: none;
+}
+.ann-chip button {
+  background: none; border: none; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 0 0 2px;
+}
+.ann-ping-list {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px;
+  max-height: 220px; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.4); display: none;
+}
+.ann-ping-list.open { display: block; }
+.ann-ping-group { padding: 6px 10px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-faint); }
+.ann-ping-item { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--ink); font: inherit; font-size: 13px; padding: 6px 10px; cursor: pointer; }
+.ann-ping-item:hover { background: var(--surface-2); }
+.ann-ping-empty { padding: 10px; font-size: 12.5px; color: var(--ink-faint); }
+
+/* ---------- editor ---------- */
+.ann-toolbar {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  background: var(--surface-2); border: 1px solid var(--line-2); border-bottom: none;
+  border-radius: 8px 8px 0 0; padding: 6px;
+}
+.ann-toolbar select {
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; color: var(--ink);
+  font: inherit; font-size: 12px; padding: 5px 6px;
+}
+.ann-tool {
+  min-width: 30px; height: 30px; padding: 0 7px; border-radius: 6px;
+  background: transparent; border: 1px solid transparent; color: var(--ink-dim);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.ann-tool:hover { background: var(--surface); color: var(--ink); }
+.ann-tool.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+.ann-tool-sep { width: 1px; height: 20px; background: var(--line-2); margin: 0 3px; }
+.ann-link-row { display: flex; gap: 6px; padding: 6px; background: var(--surface-2); border: 1px solid var(--line-2); border-bottom: none; }
+.ann-link-row[hidden] { display: none; }
+.ann-link-row input { flex: 1; }
+.ann-editor {
+  min-height: 170px; max-height: 340px; overflow-y: auto;
+  background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 0 0 8px 8px;
+  color: var(--ink); font-size: 14px; line-height: 1.5; padding: 10px 12px;
+  outline: none; overflow-wrap: anywhere; position: relative;
+}
+.ann-editor:focus { border-color: var(--accent); }
+.ann-editor.is-empty::before { content: attr(data-placeholder); color: var(--ink-faint); pointer-events: none; position: absolute; }
+.ann-editor h1 { font-size: 22px; margin: 4px 0; }
+.ann-editor h2 { font-size: 18px; margin: 4px 0; }
+.ann-editor h3 { font-size: 15.5px; margin: 4px 0; }
+.ann-editor h6 { font-size: 11.5px; margin: 2px 0; color: var(--ink-faint); font-weight: 500; }
+.ann-editor blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line-2); color: var(--ink-dim); }
+.ann-editor pre, .ann-editor code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; background: rgba(0,0,0,0.3); border-radius: 4px; }
+.ann-editor code { padding: 1px 4px; }
+.ann-editor pre { padding: 8px 10px; margin: 4px 0; white-space: pre-wrap; }
+.ann-editor ul, .ann-editor ol { margin: 4px 0; padding-left: 22px; }
+.ann-editor a { color: var(--accent); text-decoration: underline; }
+.ann-editor .spoiler { background: rgba(0,0,0,0.45); border-radius: 3px; padding: 0 3px; }
+.ann-editor-hint { font-size: 11.5px; color: var(--ink-faint); line-height: 1.5; margin-top: 4px; }
+
+/* ---------- embed preview (same renderer is used for the detail modal) ---------- */
+.ann-embed-preview {
+  border-left: 4px solid #cf9d3f; background: var(--surface-2); border-radius: 4px 8px 8px 4px;
+  padding: 10px 14px; font-size: 14px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere;
+}
+.ann-embed-preview:empty::before { content: 'Nothing to preview yet.'; color: var(--ink-faint); font-size: 12.5px; }
+.ann-embed-preview img.ann-embed-gif { display: block; max-width: 100%; border-radius: 6px; margin-top: 10px; }
+.ann-embed-pings { margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 5px; }
+.md-h1 { font-size: 22px; font-weight: 700; margin: 6px 0 2px; }
+.md-h2 { font-size: 18px; font-weight: 700; margin: 6px 0 2px; }
+.md-h3 { font-size: 15.5px; font-weight: 700; margin: 4px 0 2px; }
+.md-sub { font-size: 11.5px; color: var(--ink-faint); }
+.md-quote { border-left: 3px solid var(--line-2); padding-left: 10px; color: var(--ink-dim); }
+.md-blank { height: 0.7em; }
+.md-pre, .md-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; background: rgba(0,0,0,0.3); border-radius: 4px; }
+.md-code { padding: 1px 4px; }
+.md-pre { padding: 8px 10px; margin: 4px 0; white-space: pre-wrap; }
+.md-link { color: var(--accent); text-decoration: underline; }
+.md-mention { color: var(--accent); background: var(--accent-dim); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.md-spoiler { background: rgba(0,0,0,0.6); color: transparent; border-radius: 3px; cursor: pointer; }
+.md-spoiler:hover, .md-spoiler.revealed { color: inherit; background: rgba(0,0,0,0.25); }
+.md-emoji { width: 1.3em; height: 1.3em; vertical-align: -0.25em; }
+.md-caption { font-style: italic; margin-top: 8px; }
+
+@media (max-width: 640px) {
+  .ann-grid { grid-template-columns: 1fr; padding: 12px 16px 16px; }
+}
