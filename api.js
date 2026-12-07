@@ -1523,6 +1523,29 @@ router.delete('/api/loot/:id', auth.requireOfficer, async (req, res) => {
 // the form fields, so nobody else can send gifUrl/gifCaption by hand.
 // Returns { gifUrl, gifCaption } (only the keys that were actually sent) or
 // { error } if the URL isn't a plain https link.
+// Turns a Giphy *page* link (giphy.com/gifs/some-title-AbC123, /embed/ID,
+// /stickers/..., i.giphy.com/ID.gif) into the direct image link Discord
+// needs (https://media.giphy.com/media/ID/giphy.gif). Already-direct media
+// links and every non-Giphy link are returned untouched.
+function normalizeGifUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return url; }
+  const host = u.hostname.toLowerCase();
+  if (host !== 'giphy.com' && !host.endsWith('.giphy.com')) return url;
+  const parts = u.pathname.split('/').filter(Boolean);
+  let id = null;
+  if (host === 'i.giphy.com') {
+    id = (parts[0] || '').replace(/\.[a-z0-9]+$/i, '');
+  } else if (host === 'giphy.com' || host === 'www.giphy.com') {
+    if (['gifs', 'stickers', 'embed'].includes(parts[0]) && parts.length >= 2) {
+      id = parts[parts.length - 1].split('-').pop();
+    }
+  } else {
+    return url; // media.giphy.com etc. — already a direct link
+  }
+  return id && /^[A-Za-z0-9]+$/.test(id) ? `https://media.giphy.com/media/${id}/giphy.gif` : url;
+}
+
 function parseEventGif(body, user) {
   const out = {};
   if (!auth.isEmojiAdmin(user)) return out;
@@ -1534,7 +1557,7 @@ function parseEventGif(body, user) {
       try { ok = ok && new URL(url).protocol === 'https:'; } catch { ok = false; }
       if (!ok) return { error: 'The GIF link must be a direct https:// image link.' };
     }
-    out.gifUrl = url;
+    out.gifUrl = url ? normalizeGifUrl(url) : '';
   }
   if (gifCaption !== undefined) out.gifCaption = String(gifCaption || '').trim().slice(0, 200);
   return out;
