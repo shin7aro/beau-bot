@@ -7,7 +7,8 @@
   'use strict';
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const UTC_INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
+  const DATE_INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const TIME_INPUT_RE = /^(\d{1,2}):(\d{2})$/;
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -19,41 +20,40 @@
     }[c]));
   }
 
-  // <input type="datetime-local"> value, interpreted as UTC.
-  function parseUtcInput(value) {
-    if (typeof value !== 'string') return null;
-    const match = value.trim().match(UTC_INPUT_RE);
-    if (!match) return null;
+  // Date + 24-hour time entered in the organizer's own timezone.
+  function parseLocalInput(dateValue, timeValue) {
+    if (typeof dateValue !== 'string' || typeof timeValue !== 'string') return null;
+    const dateMatch = dateValue.trim().match(DATE_INPUT_RE);
+    const timeMatch = timeValue.trim().match(TIME_INPUT_RE);
+    if (!dateMatch || !timeMatch) return null;
 
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const hour = Number(match[4]);
-    const minute = Number(match[5]);
-    const second = Number(match[6] || 0);
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    const hour = Number(timeMatch[1]);
+    const minute = Number(timeMatch[2]);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
 
-    const ms = Date.UTC(year, month - 1, day, hour, minute, second);
-    const d = new Date(ms);
+    const d = new Date(year, month - 1, day, hour, minute, 0, 0);
     if (
-      d.getUTCFullYear() !== year ||
-      d.getUTCMonth() !== month - 1 ||
-      d.getUTCDate() !== day ||
-      d.getUTCHours() !== hour ||
-      d.getUTCMinutes() !== minute ||
-      d.getUTCSeconds() !== second
+      d.getFullYear() !== year ||
+      d.getMonth() !== month - 1 ||
+      d.getDate() !== day ||
+      d.getHours() !== hour ||
+      d.getMinutes() !== minute
     ) {
       return null;
     }
-    return ms;
+    return d.getTime();
   }
 
-  function toUtcInputValue(ms) {
+  function toLocalInputValues(ms) {
     const d = new Date(Number(ms));
-    if (!Number.isFinite(d.getTime())) return '';
-    return (
-      `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` +
-      `T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
-    );
+    if (!Number.isFinite(d.getTime())) return { date: '', time: '' };
+    return {
+      date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+      time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+    };
   }
 
   function formatLocalDateTime(ms) {
@@ -62,10 +62,10 @@
     try {
       return new Intl.DateTimeFormat(undefined, {
         weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
       }).format(date);
     } catch {
-      return date.toLocaleString();
+      return date.toLocaleString(undefined, { hourCycle: 'h23' });
     }
   }
 
@@ -125,8 +125,8 @@
   }
 
   window.EventTime = {
-    parseUtcInput,
-    toUtcInputValue,
+    parseLocalInput,
+    toLocalInputValues,
     formatLocalDateTime,
     formatUtcDateTime,
     relativeText,

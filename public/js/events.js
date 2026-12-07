@@ -1305,6 +1305,7 @@ async function openEventForm(mode) {
 
   const overlay = document.getElementById('event-form-overlay');
   const card = document.getElementById('event-form-card');
+  const localStart = e && e.startsAt ? EventTime.toLocalInputValues(e.startsAt) : { date: '', time: '' };
   card.innerHTML = `
     <h2>${isEdit ? 'Edit event' : 'New event'}</h2>
     <div class="modal-field">
@@ -1313,15 +1314,19 @@ async function openEventForm(mode) {
     </div>
     <div class="modal-row">
       <div class="modal-field">
-        <label>Start time (UTC)</label>
-        <input type="datetime-local" id="ef-utc" step="60" value="${e && e.startsAt ? EventTime.toUtcInputValue(e.startsAt) : ''}">
+        <label>Start date (local)</label>
+        <input type="date" id="ef-date" value="${localStart.date}">
       </div>
       <div class="modal-field">
-        <label>Your local time</label>
-        <div class="event-time-preview" id="ef-time-local"></div>
+        <label>Start time (local, 24h)</label>
+        <input type="text" id="ef-time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="21:00" value="${localStart.time}">
       </div>
     </div>
-    <p class="modal-hint">${e && !e.startsAt ? `This event currently uses the text time "${escapeHtml(e.time)}". Pick a UTC date and time to convert it.` : 'Enter the start in UTC — the preview shows your own local time, and Discord shows every member theirs.'}</p>
+    <div class="modal-field">
+      <label>UTC time (auto)</label>
+      <div class="event-time-preview" id="ef-time-utc"></div>
+    </div>
+    <p class="modal-hint">${e && !e.startsAt ? `This event currently uses the text time "${escapeHtml(e.time)}". Fill in the local date and 24-hour time to convert it.` : 'Enter the start in your own timezone using 24-hour time. UTC fills in automatically, and Discord shows every member their own local time.'}</p>
     <div class="modal-field">
       <label>Title <span style="font-weight:400;text-transform:none">(optional — defaults to the type)</span></label>
       <input type="text" id="ef-title" placeholder="e.g. CTA vs Blood Moon" value="${escapeHtml(e ? e.title : '')}">
@@ -1354,19 +1359,22 @@ async function openEventForm(mode) {
     </div>`;
 
   overlay.style.display = 'flex';
-  const utcInput = document.getElementById('ef-utc');
-  const localPreview = document.getElementById('ef-time-local');
+  const dateInput = document.getElementById('ef-date');
+  const timeInput = document.getElementById('ef-time');
+  const utcPreview = document.getElementById('ef-time-utc');
   const updateTimePreview = () => {
-    const ms = EventTime.parseUtcInput(utcInput.value);
+    const ms = EventTime.parseLocalInput(dateInput.value, timeInput.value);
     if (ms) {
-      localPreview.innerHTML = EventTime.html({ startsAt: ms });
+      utcPreview.innerHTML =
+        `<span class="event-time-main">${escapeHtml(EventTime.formatUtcDateTime(ms))}</span>` +
+        `<span class="event-time-meta"><span class="event-time-relative" data-event-start="${ms}">${escapeHtml(EventTime.relativeText(ms))}</span></span>`;
     } else if (e && !e.startsAt) {
-      localPreview.innerHTML = EventTime.html(e);
+      utcPreview.innerHTML = `<span class="event-time-preview-empty">Old text time: ${escapeHtml(e.time)} — fill in the date and time to convert it.</span>`;
     } else {
-      localPreview.innerHTML = '<span class="event-time-preview-empty">Choose a UTC time to preview it.</span>';
+      utcPreview.innerHTML = '<span class="event-time-preview-empty">UTC time fills in automatically.</span>';
     }
   };
-  utcInput.addEventListener('input', updateTimePreview);
+  [dateInput, timeInput].forEach(input => input.addEventListener('input', updateTimePreview));
   updateTimePreview();
 
   document.getElementById('ef-cancel').addEventListener('click', closeModal);
@@ -1375,14 +1383,18 @@ async function openEventForm(mode) {
 
 async function submitEventForm(isEdit) {
   const type = document.getElementById('ef-type').value;
-  const utcValue = document.getElementById('ef-utc').value;
-  const startsAt = EventTime.parseUtcInput(utcValue);
+  const dateValue = document.getElementById('ef-date').value;
+  const timeValue = document.getElementById('ef-time').value;
+  const startsAt = EventTime.parseLocalInput(dateValue, timeValue);
   const legacyTime = isEdit && currentDetail && !currentDetail.startsAt ? currentDetail.time : '';
   const title = document.getElementById('ef-title').value.trim();
   const mass = document.getElementById('ef-mass').value.trim();
   const sets = document.getElementById('ef-sets').value.trim();
 
-  if (!startsAt && !legacyTime) { showToast('Pick the start date and time in UTC.'); return; }
+  if (!startsAt) {
+    if (dateValue || timeValue) { showToast('Pick a valid local date and a 24-hour time like 21:00.'); return; }
+    if (!legacyTime) { showToast('Pick the start date and time.'); return; }
+  }
 
   const body = { type, title, mass, sets };
   if (startsAt) body.startsAt = startsAt;
