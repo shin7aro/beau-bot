@@ -1318,26 +1318,25 @@ async function openEventForm(mode) {
         <input type="date" id="ef-date" value="${localStart.date}">
       </div>
       <div class="modal-field">
-        <label>Start time (local, 24h)</label>
+        <label>Start time (local)</label>
         <input type="text" id="ef-time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="21:00" value="${localStart.time}">
       </div>
     </div>
     <div class="modal-field">
-      <label>UTC time (auto)</label>
+      <label>UTC time</label>
       <div class="event-time-preview" id="ef-time-utc"></div>
     </div>
-    <p class="modal-hint">${e && !e.startsAt ? `This event currently uses the text time "${escapeHtml(e.time)}". Fill in the local date and 24-hour time to convert it.` : 'Enter the start in your own timezone using 24-hour time. UTC fills in automatically, and Discord shows every member their own local time.'}</p>
     <div class="modal-field">
-      <label>Title <span style="font-weight:400;text-transform:none">(optional — defaults to the type)</span></label>
+      <label>Title</label>
       <input type="text" id="ef-title" placeholder="e.g. CTA vs Blood Moon" value="${escapeHtml(e ? e.title : '')}">
     </div>
     <div class="modal-row">
       <div class="modal-field">
-        <label>Mass <span style="font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Mass</label>
         <input type="text" id="ef-mass" placeholder="Lymhurst Portal" value="${escapeHtml(e ? e.mass || '' : '')}">
       </div>
       <div class="modal-field">
-        <label>Sets <span style="font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Sets</label>
         <input type="text" id="ef-sets" placeholder="1+0" value="${escapeHtml(e ? e.sets || '' : '')}">
       </div>
     </div>
@@ -1392,8 +1391,23 @@ async function submitEventForm(isEdit) {
   const sets = document.getElementById('ef-sets').value.trim();
 
   if (!startsAt) {
-    if (dateValue || timeValue) { showToast('Pick a valid local date and a 24-hour time like 21:00.'); return; }
-    if (!legacyTime) { showToast('Pick the start date and time.'); return; }
+    const hasDate = Boolean(dateValue.trim());
+    const hasTime = Boolean(timeValue.trim());
+    if (!hasDate && !hasTime) {
+      if (!legacyTime) { showToast('Pick the start date and time.'); return; }
+    } else if (!hasDate || !hasTime) {
+      showToast('Pick both a start date and a 24-hour time.'); return;
+    } else {
+      showToast('Enter a valid date and a 24-hour time like 21:00.'); return;
+    }
+  } else {
+    // Editing an event that already started is fine as long as its start
+    // time is left alone; creating or moving an event into the past is not.
+    const unchangedPastStart = isEdit && currentDetail &&
+      Math.floor(currentDetail.startsAt / 60000) === Math.floor(startsAt / 60000);
+    if (!unchangedPastStart && startsAt <= Date.now()) {
+      showToast("The start time can't be in the past."); return;
+    }
   }
 
   const body = { type, title, mass, sets };
