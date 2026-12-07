@@ -65,6 +65,7 @@ async function init() {
   }
 
   wireListControls();
+  setInterval(() => window.EventTime.updateRelativeLabels(), 30000);
   wireModalOverlay();
   document.getElementById('event-back-btn').addEventListener('click', closeDetail);
   document.getElementById('new-event-btn').addEventListener('click', () => openEventForm('create'));
@@ -143,7 +144,7 @@ function renderList() {
       </div>
       <h3 class="event-card-title">${escapeHtml(e.title)}</h3>
       <div class="event-card-meta">
-        <span>🕒 <strong>${escapeHtml(e.time)}</strong></span>
+        <span class="event-card-time">🕒 ${EventTime.html(e)}</span>
         ${e.mass ? `<span>📍 ${escapeHtml(e.mass)}</span>` : ''}
         <span>Organized by ${escapeHtml(e.organizerTag)}</span>
       </div>
@@ -221,7 +222,7 @@ function renderInfoCol(e, canManage) {
     <div class="event-info-card">
       <span class="event-type-badge type-${escapeHtml(e.type)}">${e.typeEmoji || '🔷'} ${escapeHtml(e.type)}</span>
       <h2 class="event-info-title">${escapeHtml(e.title)}</h2>
-      <div class="event-info-row"><span class="event-info-label">Time</span><span class="event-info-value">${escapeHtml(e.time)}</span></div>
+      <div class="event-info-row"><span class="event-info-label">Time</span><span class="event-info-value">${EventTime.html(e)}</span></div>
       ${e.mass ? `<div class="event-info-row"><span class="event-info-label">Mass</span><span class="event-info-value">${escapeHtml(e.mass)}</span></div>` : ''}
       ${e.sets ? `<div class="event-info-row"><span class="event-info-label">Sets</span><span class="event-info-value">${escapeHtml(e.sets)}</span></div>` : ''}
       <div class="event-info-row"><span class="event-info-label">Organizer</span><span class="event-info-value">${escapeHtml(e.organizerTag)}</span></div>
@@ -1306,16 +1307,21 @@ async function openEventForm(mode) {
   const card = document.getElementById('event-form-card');
   card.innerHTML = `
     <h2>${isEdit ? 'Edit event' : 'New event'}</h2>
+    <div class="modal-field">
+      <label>Type</label>
+      <select id="ef-type">${EVENT_TYPES.map(t => `<option value="${t}" ${e && e.type === t ? 'selected' : ''}>${EVENT_TYPE_EMOJI[t]} ${t}</option>`).join('')}</select>
+    </div>
     <div class="modal-row">
       <div class="modal-field">
-        <label>Type</label>
-        <select id="ef-type">${EVENT_TYPES.map(t => `<option value="${t}" ${e && e.type === t ? 'selected' : ''}>${EVENT_TYPE_EMOJI[t]} ${t}</option>`).join('')}</select>
+        <label>Start time (UTC)</label>
+        <input type="datetime-local" id="ef-utc" step="60" value="${e && e.startsAt ? EventTime.toUtcInputValue(e.startsAt) : ''}">
       </div>
       <div class="modal-field">
-        <label>Time</label>
-        <input type="text" id="ef-time" placeholder="21h Mada" value="${escapeHtml(e ? e.time : '')}">
+        <label>Your local time</label>
+        <div class="event-time-preview" id="ef-time-local"></div>
       </div>
     </div>
+    <p class="modal-hint">${e && !e.startsAt ? `This event currently uses the text time "${escapeHtml(e.time)}". Pick a UTC date and time to convert it.` : 'Enter the start in UTC — the preview shows your own local time, and Discord shows every member theirs.'}</p>
     <div class="modal-field">
       <label>Title <span style="font-weight:400;text-transform:none">(optional — defaults to the type)</span></label>
       <input type="text" id="ef-title" placeholder="e.g. CTA vs Blood Moon" value="${escapeHtml(e ? e.title : '')}">
@@ -1348,20 +1354,39 @@ async function openEventForm(mode) {
     </div>`;
 
   overlay.style.display = 'flex';
+  const utcInput = document.getElementById('ef-utc');
+  const localPreview = document.getElementById('ef-time-local');
+  const updateTimePreview = () => {
+    const ms = EventTime.parseUtcInput(utcInput.value);
+    if (ms) {
+      localPreview.innerHTML = EventTime.html({ startsAt: ms });
+    } else if (e && !e.startsAt) {
+      localPreview.innerHTML = EventTime.html(e);
+    } else {
+      localPreview.innerHTML = '<span class="event-time-preview-empty">Choose a UTC time to preview it.</span>';
+    }
+  };
+  utcInput.addEventListener('input', updateTimePreview);
+  updateTimePreview();
+
   document.getElementById('ef-cancel').addEventListener('click', closeModal);
   document.getElementById('ef-submit').addEventListener('click', () => submitEventForm(isEdit));
 }
 
 async function submitEventForm(isEdit) {
   const type = document.getElementById('ef-type').value;
-  const time = document.getElementById('ef-time').value.trim();
+  const utcValue = document.getElementById('ef-utc').value;
+  const startsAt = EventTime.parseUtcInput(utcValue);
+  const legacyTime = isEdit && currentDetail && !currentDetail.startsAt ? currentDetail.time : '';
   const title = document.getElementById('ef-title').value.trim();
   const mass = document.getElementById('ef-mass').value.trim();
   const sets = document.getElementById('ef-sets').value.trim();
 
-  if (!time) { showToast('Time is required.'); return; }
+  if (!startsAt && !legacyTime) { showToast('Pick the start date and time in UTC.'); return; }
 
-  const body = { type, time, title, mass, sets };
+  const body = { type, title, mass, sets };
+  if (startsAt) body.startsAt = startsAt;
+  else body.time = legacyTime;
   if (!isEdit) body.channelId = document.getElementById('ef-channel').value;
   body.compKey = document.getElementById('ef-comp').value;
   if (!body.compKey) { showToast('Pick a saved composition.'); return; }

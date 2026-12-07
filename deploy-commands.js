@@ -21,7 +21,10 @@ const commands = [
             )
         )
         .addStringOption((opt) =>
-          opt.setName('time').setDescription('When it happens, e.g. "21h Mada"').setRequired(true)
+          opt
+            .setName('time')
+            .setDescription('Start in UTC, e.g. 2026-12-07 21:00 (or text like "21h Mada")')
+            .setRequired(true)
         )
         .addStringOption((opt) =>
           opt
@@ -72,7 +75,9 @@ const commands = [
           opt.setName('event_id').setDescription('The event ID shown in the embed footer').setRequired(true)
         )
         .addStringOption((opt) => opt.setName('title').setDescription('New title'))
-        .addStringOption((opt) => opt.setName('time').setDescription('New time, e.g. "21h Mada"'))
+        .addStringOption((opt) =>
+          opt.setName('time').setDescription('New start in UTC, e.g. 2026-12-07 21:00 (or text like "21h Mada")')
+        )
         .addStringOption((opt) =>
           opt
             .setName('type')

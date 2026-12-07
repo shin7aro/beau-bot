@@ -12,6 +12,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
 const comps = require('./comps');
 const eventsStore = require('./events-store');
+const eventTime = require('./event-time');
 const weaponAliasStore = require('./weapon-alias-store');
 
 const CATEGORY_ORDER = eventsStore.CATEGORY_ORDER;
@@ -68,7 +69,7 @@ function buildEmbed(event, guild) {
   const embed = new EmbedBuilder()
     .setColor(0xe74c3c)
     .setTitle(`${activityEmoji} ${event.title}`)
-    .addFields({ name: '🕒 Time', value: event.time });
+    .addFields({ name: '🕒 Time', value: eventTime.forDiscordEmbed(event) });
 
   if (event.mass) embed.addFields({ name: '📍 Mass', value: event.mass, inline: true });
   if (event.sets) embed.addFields({ name: '🎒 Sets', value: event.sets, inline: true });
@@ -235,7 +236,7 @@ function buildReminderMessage(event, guild, missing, pingedBy) {
   const lines = [
     role ? `<@&${role.id}> ⏰` : '⏰',
     '',
-    `Reminder for **${event.title}** - ${event.time}`,
+    `Reminder for **${event.title}** - ${eventTime.forDiscordInline(event)}`,
     '',
     `Still missing: ${missingText}`,
     '',

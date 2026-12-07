@@ -133,11 +133,13 @@ function getMissingRolesSummary(event) {
 
 // ---------- creation ----------
 
-function baseMetaFrom({ type, title, time, mass, sets, organizerId, organizerTag, channelId, guildId }) {
+function baseMetaFrom({ type, title, time, startsAt, mass, sets, organizerId, organizerTag, channelId, guildId }) {
+  const startsAtMs = Number(startsAt);
   return {
     type,
     title,
     time,
+    startsAt: Number.isFinite(startsAtMs) && startsAtMs > 0 ? startsAtMs : null,
     mass: mass || null, // optional meeting point / portal, shown like the reference tool's "Mass" field
     sets: sets || null, // optional gear reminder, e.g. "1+0", shown like the reference tool's "Sets" field
     organizerId,
@@ -240,6 +242,10 @@ function applyMetaEdits(event, patch) {
     if (patch[field] !== undefined && patch[field] !== null && String(patch[field]).trim() !== '') {
       event[field] = patch[field];
     }
+  }
+  if (patch.startsAt !== undefined) {
+    const startsAt = Number(patch.startsAt);
+    event.startsAt = Number.isFinite(startsAt) && startsAt > 0 ? startsAt : null;
   }
   for (const field of EDITABLE_OPTIONAL_META_FIELDS) {
     if (patch[field] !== undefined) {

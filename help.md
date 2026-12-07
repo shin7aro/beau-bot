@@ -23,7 +23,8 @@ Battlemount** — plus a **Leave** button.
 
 - `type` — CTA, Group Dungeon, Tracking, Ava Dungeon, or Other (just affects
   the title/emoji).
-- `time` — free text, e.g. "21h Mada".
+- `time` — start time in UTC, e.g. "2026-12-07 21:00". Older-style
+  text like "21h Mada" still works.
 - `comp` — optional. Pick a saved composition to auto-fill roles/builds. If
   you leave it blank, you get a text box to type the composition manually.
 - `title` — optional custom title.

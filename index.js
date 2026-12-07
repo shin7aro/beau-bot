@@ -53,6 +53,7 @@ const { weaponEmoji } = require('./live-comps');
 const { renderBuildCard } = require('./build-card-image');
 const lootStore = require('./loot-store');
 const lootRender = require('./loot-render');
+const eventTime = require('./event-time');
 
 // Discord-facing helpers that used to be defined inline here now live in
 // events-store.js (pure data) and event-render.js (discord.js rendering) —
@@ -653,6 +654,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (sub === 'create') {
         const type = interaction.options.getString('type');
         const time = interaction.options.getString('time');
+        const startsAt = eventTime.parseUtcDateTime(time);
         const title = interaction.options.getString('title') || type;
         const compKey = interaction.options.getString('comp');
         const mass = interaction.options.getString('mass');
@@ -661,7 +663,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const baseMeta = {
           type,
           title,
-          time,
+          time: startsAt ? eventTime.formatUtcDateTime(startsAt) : time,
+          startsAt,
           mass: mass || null,
           sets: sets || null,
           organizerId: interaction.user.id,
@@ -911,6 +914,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
         const before = { title: event.title, time: event.time, type: event.type, mass: event.mass, sets: event.sets };
         const patch = { title, time, type };
+        if (time !== null && time.trim()) {
+          const startsAt = eventTime.parseUtcDateTime(time);
+          if (startsAt) {
+            patch.startsAt = startsAt;
+            patch.time = eventTime.formatUtcDateTime(startsAt);
+          } else {
+            patch.startsAt = null;
+          }
+        }
         if (mass !== null) patch.mass = mass;
         if (sets !== null) patch.sets = sets;
         eventsStore.applyMetaEdits(event, patch);

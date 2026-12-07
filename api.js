@@ -16,6 +16,7 @@ const comps = require('./comps');
 const activityStore = require('./activity-store');
 const eventsStore = require('./events-store');
 const eventRender = require('./event-render');
+const eventTime = require('./event-time');
 const itemMap = require('./item-map');
 const lootStore = require('./loot-store');
 const lootRender = require('./loot-render');
@@ -616,6 +617,7 @@ function summarizeEvent(event) {
     type: event.type,
     typeEmoji: eventsStore.EVENT_TYPE_EMOJI[event.type] || '🔷',
     time: event.time,
+    startsAt: event.startsAt || null,
     mass: event.mass,
     sets: event.sets,
     closed: event.closed,
@@ -1517,11 +1519,21 @@ router.post('/api/events', auth.requireOfficer, async (req, res) => {
   const client = requireDiscordClient(res);
   if (!client) return;
 
-  const { type, title, time, mass, sets, channelId, compKey, categories, compositionRaw } = req.body || {};
+  const { type, title, time, startsAt: startsAtRaw, mass, sets, channelId, compKey, categories, compositionRaw } = req.body || {};
   if (!type || !eventsStore.EVENT_TYPES.includes(type)) {
     return res.status(400).json({ error: 'type must be PVP, PVE, or Gank.' });
   }
-  if (!time || !String(time).trim()) return res.status(400).json({ error: 'time is required.' });
+
+  let startsAt = null;
+  if (startsAtRaw !== undefined && startsAtRaw !== null && startsAtRaw !== '') {
+    startsAt = Number(startsAtRaw);
+    if (!Number.isFinite(startsAt) || startsAt <= 0) {
+      return res.status(400).json({ error: 'startsAt must be a valid timestamp.' });
+    }
+  }
+  if (!startsAt && (!time || !String(time).trim())) {
+    return res.status(400).json({ error: 'time or startsAt is required.' });
+  }
   if (!channelId) return res.status(400).json({ error: 'channelId is required.' });
   if (!compKey && !categories && !compositionRaw) {
     return res.status(400).json({ error: 'Provide compKey, categories, or compositionRaw.' });
@@ -1530,7 +1542,8 @@ router.post('/api/events', auth.requireOfficer, async (req, res) => {
   const meta = {
     type,
     title: title && title.trim() ? title.trim() : type,
-    time: String(time).trim(),
+    time: startsAt ? eventTime.formatUtcDateTime(startsAt) : String(time).trim(),
+    startsAt,
     mass,
     sets,
     organizerId: req.user.id,
@@ -1595,12 +1608,28 @@ router.put('/api/events/:id', auth.requireOfficer, async (req, res) => {
     const event = events[req.params.id];
     if (!event) return res.status(404).json({ error: 'Event not found.' });
 
-    const { title, time, type, mass, sets, compKey, categories, compositionRaw } = req.body || {};
+    const { title, time, type, startsAt: startsAtRaw, mass, sets, compKey, categories, compositionRaw } = req.body || {};
     if (type && !eventsStore.EVENT_TYPES.includes(type)) {
       return res.status(400).json({ error: 'type must be PVP, PVE, or Gank.' });
     }
 
+    let startsAt;
+    if (startsAtRaw !== undefined) {
+      if (startsAtRaw === null || startsAtRaw === '') {
+        startsAt = null;
+      } else {
+        startsAt = Number(startsAtRaw);
+        if (!Number.isFinite(startsAt) || startsAt <= 0) {
+          return res.status(400).json({ error: 'startsAt must be a valid timestamp.' });
+        }
+      }
+    }
+
     const patch = { title, time, type };
+    if (startsAt !== undefined) {
+      patch.startsAt = startsAt;
+      if (startsAt) patch.time = eventTime.formatUtcDateTime(startsAt);
+    }
     if (mass !== undefined) patch.mass = mass;
     if (sets !== undefined) patch.sets = sets;
     eventsStore.applyMetaEdits(event, patch);
