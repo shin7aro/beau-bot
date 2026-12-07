@@ -104,7 +104,7 @@ function addRosterFields(embed, rosterLines, heading) {
   flush();
 }
 
-const FOOTER_PAD_TARGET = 75;
+const FOOTER_PAD_CHARS = 80;
 
 function buildEmbed(event, guild) {
   const activityEmoji = EVENT_TYPE_EMOJI[event.type] || '🔷';
@@ -191,13 +191,16 @@ function buildEmbed(event, guild) {
   // embed always stretches to full width. Padding the footer (instead of
   // adding a blank description line) costs no extra line in the description,
   // which matters because long rosters already run into Discord's line limit.
-  // Tune FOOTER_PAD_TARGET: raise it if the box is still narrow, lower it if
-  // the footer wraps onto a second line.
+  // The pad is deliberately LONGER than the widest an embed can be, so Discord
+  // always sizes the box to its maximum width; the overflow just wraps onto
+  // one thin blank footer line. It is separated from the footer text by a real
+  // space so it's its own unbreakable "word" and never drags the ID with it.
+  // Tune FOOTER_PAD_CHARS: lower it if you see more than one blank line under
+  // the footer, raise it if the box is still narrower than it should be.
   const footerText = `${event.type} • ${totalSigned}/${allRows.length} signed up • ID: ${event.id}${
     flags.length ? ' • ' + flags.join(' • ') : ''
   }`;
-  const footerPad = '\u2800'.repeat(Math.max(0, FOOTER_PAD_TARGET - footerText.length));
-  embed.setFooter({ text: footerText + footerPad });
+  embed.setFooter({ text: `${footerText} ${'\u2800'.repeat(FOOTER_PAD_CHARS)}` });
 
   return embed;
 }

@@ -450,7 +450,7 @@ async function openForm() {
     <h2>New announcement</h2>
 
     <div class="modal-field">
-      <label>Ping</label>
+      <label>Ping <span class="modal-hint">(optional)</span></label>
       <div class="ann-ping-box" id="ann-ping-box">
         <span id="ann-ping-chips" style="display:contents"></span>
         <input type="text" id="ann-ping-input" placeholder="Search people or roles…" autocomplete="off">
