@@ -221,13 +221,14 @@ body.ovh .history-table-wrap thead th { background: var(--surface); }
        --gear  the gear image: whatever fits 3 rows in the height left after
                the header/label/note (~226px), and 3 columns across the
                width, capped at the original 150px and floored at 48px.
-       --spell the round spell badges: up to 4 must stack beside one image.
+       --spell the round spell badges: up to 4 (weapons) must stack beside one image.
      builds.js sets each image's 150px size inline, hence !important. */
   body.ovh .tab-panel .detail-pane { container-type: size; }
   body.ovh .tab-panel .detail-pane .detail-card {
     --fit-overhead: 244px; /* header + label + note + paddings + grid gaps */
     --gear: clamp(30px, min(calc((100cqh - var(--fit-overhead)) / 3 - 42px), calc((100cqw - 64px) / 3 - 34px)), 150px);
-    --spell: clamp(16px, calc((var(--gear) - 12px) / 4), 34px);
+    /* 4 badges + 3 gaps (0.25 × badge) = 4.75 badges must fit beside one image */
+    --spell: clamp(12px, calc((var(--gear) + 8px) / 4.75), 34px);
     padding: 20px 24px; gap: 14px;
   }
   body.ovh .tab-panel .detail-pane .card-header { gap: 8px; }
