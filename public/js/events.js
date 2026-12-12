@@ -196,14 +196,15 @@ function pickNextUpEvent() {
 function nextUpCountdownHtml(startsAt) {
   const ms = startsAt - Date.now();
   if (ms <= 0) return '<div><strong>Now</strong><span>started</span></div>';
-  const totalMin = Math.floor(ms / 60000);
-  const days = Math.floor(totalMin / 1440);
-  const hours = Math.floor((totalMin % 1440) / 60);
-  const mins = totalMin % 60;
+  const totalSec = Math.floor(ms / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
   const pad = n => String(n).padStart(2, '0');
-  const parts = days > 0
-    ? [[days, days === 1 ? 'day' : 'days'], [pad(hours), 'hours']]
-    : [[pad(hours), 'hours'], [pad(mins), 'minutes']];
+  // Hours / minutes / seconds, with a days box in front once it's a day or more away.
+  const parts = [[pad(hours), 'hours'], [pad(mins), 'minutes'], [pad(secs), 'seconds']];
+  if (days > 0) parts.unshift([days, days === 1 ? 'day' : 'days']);
   return parts.map(([v, l]) => `<div><strong>${v}</strong><span>${l}</span></div>`).join('');
 }
 
@@ -244,12 +245,14 @@ function renderNextUp() {
   document.getElementById('ovh-next-open').addEventListener('click', () => openEvent(e.id));
 }
 
-// Keep the "Next up" countdown current without re-rendering the whole list.
+// Tick the "Next up" countdown every second without re-rendering the whole
+// list. Skipped while the list view is hidden (an event is open).
 setInterval(() => {
   const el = document.getElementById('ovh-next-countdown');
+  if (!el || !el.offsetParent) return;
   const e = pickNextUpEvent();
-  if (el && e) el.innerHTML = nextUpCountdownHtml(e.startsAt);
-}, 30 * 1000);
+  if (e) el.innerHTML = nextUpCountdownHtml(e.startsAt);
+}, 1000);
 
 /* ---------- detail view ---------- */
 async function openEvent(id) {
