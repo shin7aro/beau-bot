@@ -443,9 +443,21 @@ client.once(Events.ClientReady, async (c) => {
   }, 2 * 60 * 60 * 1000);
 });
 
+// True only when a message is actually addressed to the bot: an @Beau-Bot
+// user mention (a reply with ping on counts, since Discord lists the
+// replied-to user as mentioned), or the bot's own integration role. Plain
+// message.mentions.has(client.user) also returns true for @everyone,
+// @here and any role the bot happens to hold, which made every guild-wide
+// announcement trigger an AI answer.
+function isDirectedAtBot(message) {
+  if (message.mentions.users.has(client.user.id)) return true;
+  const botRole = message.guild && message.guild.members.me && message.guild.members.me.roles.botRole;
+  return Boolean(botRole && message.mentions.roles.has(botRole.id));
+}
+
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot) return;
-  if (!message.mentions.has(client.user)) return;
+  if (!isDirectedAtBot(message)) return;
 
   // ----- manual sign-up management from inside an event's thread -----
   // If this message is in a thread created directly from an event's posted
@@ -2050,6 +2062,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const event = events[eventId];
       if (!event) {
         await interaction.reply({ content: 'Event not found.', ephemeral: true });
+        return;
+      }
+      // A closed event's roster is its attendance record (profiles, the
+      // attendance leaderboard and loot all read it), so leaving after the
+      // fact would quietly rewrite history — same rule sign-ups follow.
+      if (event.closed || event.cancelled) {
+        await interaction.reply({ content: 'This event is closed, so sign-ups can no longer be changed.', ephemeral: true });
         return;
       }
       // Defer before the Redis write below — the lookup above is

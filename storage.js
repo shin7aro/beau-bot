@@ -181,4 +181,55 @@ function saveJSONBestEffort(key, localPath, value) {
   return enqueueWrite(key, () => flushLatest(key));
 }
 
-module.exports = { loadJSON, saveJSON, saveJSONBestEffort, StorageError, REDIS_ENABLED };
+// ── Per-key locks for read-modify-write ──────────────────────────────────
+// Stores that aren't cached in memory (comps, roster, build lists, the
+// activity log, …) update a key by loading the whole blob, changing one
+// part and saving it back. Two of those running at once used to interleave
+// — both load the same old value, and whichever saves last silently wipes
+// the other's change (e.g. two officers editing different build tabs, or
+// two audit-log lines written in the same instant). withKeyLock runs those
+// sequences one at a time per key. It's re-entrant within one async call
+// chain, so a locked helper can call another helper that takes the same
+// lock without deadlocking. In-process only, which matches how the bot
+// runs (one Render instance).
+const { AsyncLocalStorage } = require('async_hooks');
+
+const keyLocks = new Map(); // key -> Promise that settles when the current holder releases
+const heldLocks = new AsyncLocalStorage(); // Set of keys held by the current async call chain
+
+async function withKeyLock(key, fn) {
+  const held = heldLocks.getStore();
+  if (held && held.has(key)) return fn();
+
+  const previous = keyLocks.get(key) || Promise.resolve();
+  let release;
+  const mine = new Promise((resolve) => { release = resolve; });
+  const tail = previous.then(() => mine);
+  keyLocks.set(key, tail);
+
+  const nextHeld = new Set(held || []);
+  nextHeld.add(key);
+  return heldLocks.run(nextHeld, async () => {
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (keyLocks.get(key) === tail) keyLocks.delete(key);
+    }
+  });
+}
+
+// Load → mutate → save as one locked step. `mutate` changes `data` in place
+// (it may be async) and its return value is passed back. Throwing from
+// `mutate` aborts without saving.
+async function updateJSON(key, localPath, mutate) {
+  return withKeyLock(key, async () => {
+    const data = await loadJSON(key, localPath);
+    const result = await mutate(data);
+    await saveJSON(key, localPath, data);
+    return result;
+  });
+}
+
+module.exports = { loadJSON, saveJSON, saveJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };

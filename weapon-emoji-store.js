@@ -34,11 +34,15 @@ async function saveWeaponEmojis(map) {
 // without clobbering the rest of the map — this is what each click on the
 // Emoji Linking page calls, so one save can't race/undo another.
 async function setWeaponEmoji(weaponName, emojiTag) {
-  const map = await loadWeaponEmojis();
-  if (emojiTag) map[weaponName] = emojiTag;
-  else delete map[weaponName];
-  await storage.saveJSON(REDIS_KEY, DB_PATH, map);
-  return map;
+  // Locked (storage.withKeyLock): rapid clicks used to load the same old
+  // map and the last save would drop the earlier links.
+  return storage.withKeyLock(REDIS_KEY, async () => {
+    const map = await loadWeaponEmojis();
+    if (emojiTag) map[weaponName] = emojiTag;
+    else delete map[weaponName];
+    await storage.saveJSON(REDIS_KEY, DB_PATH, map);
+    return map;
+  });
 }
 
 module.exports = { loadWeaponEmojis, saveWeaponEmojis, setWeaponEmoji };

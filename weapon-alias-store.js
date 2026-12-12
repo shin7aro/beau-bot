@@ -63,12 +63,15 @@ function weaponDisplayName(name) {
 // name without clobbering the rest of the map — same one-key-at-a-time
 // shape as weapon-emoji-store.js's setWeaponEmoji, for the same reason.
 async function setWeaponAlias(weaponName, alias) {
-  const map = await loadWeaponAliases();
-  if (alias) map[weaponName] = alias;
-  else delete map[weaponName];
-  await storage.saveJSON(REDIS_KEY, DB_PATH, map);
-  cachedAliases = map; // keep the sync cache above in lockstep with the write
-  return map;
+  // Locked (storage.withKeyLock) so quick successive edits can't drop each other.
+  return storage.withKeyLock(REDIS_KEY, async () => {
+    const map = await loadWeaponAliases();
+    if (alias) map[weaponName] = alias;
+    else delete map[weaponName];
+    await storage.saveJSON(REDIS_KEY, DB_PATH, map);
+    cachedAliases = map; // keep the sync cache above in lockstep with the write
+    return map;
+  });
 }
 
 module.exports = { loadWeaponAliases, saveWeaponAliases, setWeaponAlias, refreshCache, weaponDisplayName };

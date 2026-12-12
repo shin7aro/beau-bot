@@ -82,9 +82,22 @@ function requireDiscordClient(res) {
 
 // ── AUTH ────────────────────────────────────────────────────────────────
 
+// Where to send someone after login: only a path on this site. Anything
+// else — a full URL, a protocol-relative "//evil.example", a backslash
+// variant browsers treat the same way, or control characters — falls back
+// to the home page, so the login link can't be used to bounce a guild
+// member to an outside site straight after they sign in.
+function safeReturnTo(value) {
+  if (typeof value !== 'string' || value.length > 512) return '/';
+  if (!value.startsWith('/')) return '/';
+  if (value.startsWith('//') || value.startsWith('/\\')) return '/';
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) return '/';
+  return value;
+}
+
 router.get('/auth/login', (req, res) => {
   const state = crypto.randomBytes(16).toString('hex');
-  const returnTo = typeof req.query.returnTo === 'string' ? req.query.returnTo : '/';
+  const returnTo = safeReturnTo(req.query.returnTo);
   res.cookie('rod_oauth_state', JSON.stringify({ state, returnTo }), {
     httpOnly: true, secure: true, sameSite: 'lax', maxAge: 5 * 60 * 1000, path: '/',
   });
@@ -116,7 +129,7 @@ router.get('/auth/callback', async (req, res) => {
     });
 
     res.clearCookie('rod_oauth_state', { path: '/' });
-    res.redirect(saved.returnTo || '/');
+    res.redirect(safeReturnTo(saved.returnTo));
   } catch (err) {
     console.error('OAuth callback error:', err);
     res.status(500).send('Login failed. Please try again.');
@@ -237,21 +250,20 @@ router.post('/api/builds/categories', auth.requireOfficer, async (req, res) => {
       return res.status(400).json({ error: 'Category label is required.' });
     }
     
-    const categories = await buildsStore.loadCategories();
     const id = label.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    
-    if (categories.some(c => c.id === id)) {
+    if (!id) return res.status(400).json({ error: 'Category label needs at least one letter or number.' });
+
+    // Check + add as one locked step (buildsStore.updateCategories), so two
+    // categories created at the same moment can't overwrite each other.
+    const newCategory = await buildsStore.updateCategories((categories) => {
+      if (categories.some(c => c.id === id)) return null;
+      const created = { id, label: label.trim(), order: categories.length };
+      categories.push(created);
+      return created;
+    });
+    if (!newCategory) {
       return res.status(400).json({ error: 'A category with this name already exists.' });
     }
-    
-    const newCategory = {
-      id,
-      label: label.trim(),
-      order: categories.length
-    };
-    
-    categories.push(newCategory);
-    await buildsStore.saveCategories(categories);
     activityStore.log(req.user, 'builds.category.create', `Created category: ${label}`);
     
     // Secondary/optional: reset this id's builds list to empty. This must
@@ -282,15 +294,15 @@ router.put('/api/builds/categories/:id', auth.requireOfficer, async (req, res) =
       return res.status(400).json({ error: 'Category label is required.' });
     }
     
-    const categories = await buildsStore.loadCategories();
-    const category = categories.find(c => c.id === req.params.id);
-    
+    const category = await buildsStore.updateCategories((categories) => {
+      const found = categories.find(c => c.id === req.params.id);
+      if (found) found.label = label.trim();
+      return found || null;
+    });
+
     if (!category) {
       return res.status(404).json({ error: 'Category not found.' });
     }
-    
-    category.label = label.trim();
-    await buildsStore.saveCategories(categories);
     activityStore.log(req.user, 'builds.category.update', `Renamed category: ${req.params.id} to ${label}`);
     res.json(category);
   } catch (err) {
@@ -301,23 +313,24 @@ router.put('/api/builds/categories/:id', auth.requireOfficer, async (req, res) =
 
 router.delete('/api/builds/categories/:id', auth.requireOfficer, async (req, res) => {
   try {
-    const categories = await buildsStore.loadCategories();
-    const index = categories.findIndex(c => c.id === req.params.id);
-    
-    if (index === -1) {
-      return res.status(404).json({ error: 'Category not found.' });
-    }
-    
     // Default categories are deletable like any other. The only hard rule is
     // that the list can never be emptied: loadCategories() re-seeds the
     // built-in defaults whenever it finds an empty list, so deleting the last
     // category would silently resurrect all seven of them.
-    if (categories.length <= 1) {
+    const outcome = await buildsStore.updateCategories((categories) => {
+      const index = categories.findIndex(c => c.id === req.params.id);
+      if (index === -1) return 'not_found';
+      if (categories.length <= 1) return 'last_one';
+      categories.splice(index, 1);
+      return 'deleted';
+    });
+
+    if (outcome === 'not_found') {
+      return res.status(404).json({ error: 'Category not found.' });
+    }
+    if (outcome === 'last_one') {
       return res.status(400).json({ error: 'You must keep at least one category.' });
     }
-    
-    categories.splice(index, 1);
-    await buildsStore.saveCategories(categories);
     activityStore.log(req.user, 'builds.category.delete', `Deleted category: ${req.params.id}`);
     
     // Secondary/optional: clean up that category's builds data. Non-fatal to
@@ -340,10 +353,44 @@ router.delete('/api/builds/categories/:id', auth.requireOfficer, async (req, res
   }
 });
 
+// Whitelists what a build may contain before it's stored: only the known
+// fields, every value a plain string of sane length, and a known role. The
+// builds page renders these into HTML for every visitor, so nothing an
+// officer's request body carries beyond that shape is kept.
+const BUILD_ROLES = new Set(['tank', 'dps', 'healer', 'support', 'gank']);
+const BUILD_GEAR_FIELDS = ['weapon', 'offhand', 'head', 'chest', 'feet', 'cape', 'food', 'potion'];
+const BUILD_GEAR_MAX = 80;
+const BUILD_NOTE_MAX = 500;
+const BUILDS_PER_TAB_MAX = 300;
+
+function sanitizeBuild(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Each build must be an object.');
+  if (!BUILD_ROLES.has(raw.role)) throw new Error(`Unknown build role: ${String(raw.role).slice(0, 20)}`);
+  const out = { role: raw.role };
+  for (const field of BUILD_GEAR_FIELDS) {
+    const v = raw[field] == null ? '' : raw[field];
+    if (typeof v !== 'string') throw new Error(`Build field "${field}" must be text.`);
+    if (v.length > BUILD_GEAR_MAX) throw new Error(`Build field "${field}" is too long.`);
+    out[field] = v.trim();
+  }
+  const note = raw.note == null ? '' : raw.note;
+  if (typeof note !== 'string') throw new Error('Build note must be text.');
+  if (note.length > BUILD_NOTE_MAX) throw new Error(`Build note is too long (max ${BUILD_NOTE_MAX} characters).`);
+  out.note = note;
+  return out;
+}
+
 router.put('/api/builds/:tab', auth.requireOfficer, async (req, res) => {
   try {
     if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Body must be an array of builds.' });
-    const saved = await buildsStore.saveTab(req.params.tab, req.body);
+    if (req.body.length > BUILDS_PER_TAB_MAX) return res.status(400).json({ error: `Too many builds in one tab (max ${BUILDS_PER_TAB_MAX}).` });
+    let clean;
+    try {
+      clean = req.body.map(sanitizeBuild);
+    } catch (validationErr) {
+      return res.status(400).json({ error: validationErr.message });
+    }
+    const saved = await buildsStore.saveTab(req.params.tab, clean);
     activityStore.log(req.user, 'builds.update', `Updated the "${req.params.tab}" build list (${saved.length} build${saved.length === 1 ? '' : 's'})`);
     res.json(saved);
   } catch (err) {
@@ -2175,6 +2222,9 @@ router.post('/api/events/:id/leave', auth.requireMember, async (req, res) => {
     const events = await eventsStore.loadEvents();
     const event = events[req.params.id];
     if (!event) return res.status(404).json({ error: 'Event not found.' });
+    // Same rule as sign-up: a closed event's roster is its attendance
+    // record, so it can't be left after the fact.
+    if (event.closed || event.cancelled) return res.status(400).json({ error: 'This event is no longer open.' });
 
     eventsStore.leave(event, req.user.id);
     await eventsStore.saveEvents(events);

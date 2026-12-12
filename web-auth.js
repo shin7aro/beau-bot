@@ -195,15 +195,36 @@ async function roleForMember(member) {
   return baseRole;
 }
 
-function makeSessionCookie(res, payload) {
-  const token = jwt.sign(payload, SESSION_SECRET, { expiresIn: '14d' });
+// The session's role is re-checked against Discord (and the roster's
+// inactive flag) at most this often — see attachUser below. Before, the
+// role baked into the cookie at login was trusted for the full 14 days,
+// so a demoted officer or a removed member kept their access until it
+// expired.
+const ROLE_RECHECK_MS = 10 * 60 * 1000;
+
+// `expiresAtSec` keeps a refreshed cookie on the original login's expiry
+// (a role re-check isn't a fresh login, so it doesn't extend the session).
+function makeSessionCookie(res, payload, expiresAtSec) {
+  const body = { id: payload.id, username: payload.username, avatar: payload.avatar, role: payload.role, rc: Date.now() };
+  let token;
+  let maxAge = SESSION_MAX_AGE;
+  if (expiresAtSec) {
+    token = jwt.sign({ ...body, exp: expiresAtSec }, SESSION_SECRET);
+    maxAge = Math.max(0, expiresAtSec * 1000 - Date.now());
+  } else {
+    token = jwt.sign(body, SESSION_SECRET, { expiresIn: '14d' });
+  }
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: true,
     sameSite: 'lax',
-    maxAge: SESSION_MAX_AGE,
+    maxAge,
     path: '/',
   });
+}
+
+function clearSessionCookie(res) {
+  res.clearCookie(COOKIE_NAME, { path: '/' });
 }
 
 function readSession(req) {
@@ -216,9 +237,72 @@ function readSession(req) {
   }
 }
 
-// Attaches req.user = { id, username, avatar, role } or null. Never blocks.
-function attachUser(req, res, next) {
-  req.user = readSession(req);
+// Fresh role lookups, shared across requests: one Discord call per user per
+// ROLE_RECHECK_MS no matter how many requests (or cookies still carrying an
+// older check time) arrive meanwhile, and concurrent requests wait on the
+// same in-flight lookup instead of each firing their own.
+const roleChecks = new Map(); // userId -> { role, at } | { pending }
+
+async function currentRoleFor(userId) {
+  const cached = roleChecks.get(userId);
+  if (cached && cached.pending) return cached.pending;
+  if (cached && Date.now() - cached.at < ROLE_RECHECK_MS) return cached.role;
+  const pending = (async () => {
+    const member = await fetchGuildMember(userId);
+    return roleForMember(member);
+  })();
+  roleChecks.set(userId, { pending });
+  try {
+    const role = await pending;
+    roleChecks.set(userId, { role, at: Date.now() });
+    return role;
+  } catch (err) {
+    roleChecks.delete(userId);
+    throw err;
+  }
+}
+
+// When the session was last checked against Discord: `rc` on cookies
+// issued since role re-checks exist, the login time (iat) on older ones.
+function sessionCheckedAt(session) {
+  if (session.rc) return session.rc;
+  return session.iat ? session.iat * 1000 : 0;
+}
+
+// Session → the user as of now, or null if they've lost access. Re-checks
+// the role when it's older than ROLE_RECHECK_MS. If Discord can't be
+// reached, the existing role is kept and the check is retried on the next
+// request, so a Discord outage doesn't log the whole guild out.
+// `res` (optional) receives a refreshed cookie, or a cleared one.
+async function resolveSessionUser(session, res) {
+  if (!session || !session.id) return null;
+  const user = { id: session.id, username: session.username, avatar: session.avatar, role: session.role };
+  if (Date.now() - sessionCheckedAt(session) < ROLE_RECHECK_MS) return user;
+  let role;
+  try {
+    role = await currentRoleFor(session.id);
+  } catch (err) {
+    console.warn(`Session role re-check failed for ${session.id} (keeping current role):`, err.message);
+    return user;
+  }
+  if (!role) {
+    if (res) clearSessionCookie(res);
+    return null;
+  }
+  user.role = role;
+  if (res) makeSessionCookie(res, user, session.exp);
+  return user;
+}
+
+// Attaches req.user = { id, username, avatar, role } or null. Never blocks
+// the request — at worst it waits on one Discord lookup every few minutes.
+async function attachUser(req, res, next) {
+  try {
+    req.user = await resolveSessionUser(readSession(req), res);
+  } catch (err) {
+    console.error('attachUser failed:', err);
+    req.user = null;
+  }
   next();
 }
 
@@ -341,7 +425,9 @@ module.exports = {
   fetchGuildMember,
   roleForMember,
   makeSessionCookie,
+  clearSessionCookie,
   readSession,
+  resolveSessionUser,
   attachUser,
   requireMember,
   requireOfficer,

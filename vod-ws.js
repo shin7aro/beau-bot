@@ -51,9 +51,18 @@ function parseCookieHeader(header) {
 // Mirrors web-auth.js's attachUser, just adapted for a raw http.IncomingMessage
 // (upgrade request) instead of an Express req that's already been through
 // cookie-parser.
-function sessionFromRequest(req) {
+// Same periodic role re-check as the HTTP side (auth.resolveSessionUser),
+// so a member who's lost access can't keep opening review sockets on an
+// old cookie. There's no response to refresh the cookie on here — the next
+// page load does that.
+async function sessionFromRequest(req) {
   const cookies = parseCookieHeader(req.headers.cookie);
-  return auth.readSession({ cookies }); // { id, username, avatar, role } or null
+  try {
+    return await auth.resolveSessionUser(auth.readSession({ cookies })); // { id, username, avatar, role } or null
+  } catch (err) {
+    console.error('vod-ws session check failed:', err);
+    return null;
+  }
 }
 
 function send(ws, payload) {
@@ -260,18 +269,26 @@ function attach(server) {
     }
 
     if (pathname === '/ws/vod-lobby') {
-      const session = sessionFromRequest(req);
-      if (!session) { socket.destroy(); return; }
-      lobbyWss.handleUpgrade(req, socket, head, (ws) => lobbyWss.emit('connection', ws, req));
+      sessionFromRequest(req).then((session) => {
+        if (!session) { socket.destroy(); return; }
+        lobbyWss.handleUpgrade(req, socket, head, (ws) => lobbyWss.emit('connection', ws, req));
+      });
       return;
     }
 
     const match = pathname.match(/^\/ws\/vod\/([^/]+)$/);
     if (match) {
-      const session = sessionFromRequest(req);
-      if (!session) { socket.destroy(); return; }
-      const requestId = decodeURIComponent(match[1]);
-      roomWss.handleUpgrade(req, socket, head, (ws) => roomWss.emit('connection', ws, req, requestId, session));
+      let requestId;
+      try {
+        requestId = decodeURIComponent(match[1]);
+      } catch {
+        socket.destroy();
+        return;
+      }
+      sessionFromRequest(req).then((session) => {
+        if (!session) { socket.destroy(); return; }
+        roomWss.handleUpgrade(req, socket, head, (ws) => roomWss.emit('connection', ws, req, requestId, session));
+      });
       return;
     }
 

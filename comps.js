@@ -466,7 +466,7 @@ function carryOverBuildLinks(oldCategories, newCategories) {
   return newCategories;
 }
 
-async function createComp({ label, compositionRaw, userId, guild }) {
+async function createCompUnlocked({ label, compositionRaw, userId, guild }) {
   const categories = parseComposition(compositionRaw, guild);
   if (Object.keys(categories).length === 0) return null;
 
@@ -484,7 +484,7 @@ async function createComp({ label, compositionRaw, userId, guild }) {
 }
 
 // newLabel may be the same as the old one (rename support is just "free" here).
-async function updateComp({ key, newLabel, compositionRaw, userId, guild }) {
+async function updateCompUnlocked({ key, newLabel, compositionRaw, userId, guild }) {
   const categories = parseComposition(compositionRaw, guild);
   if (Object.keys(categories).length === 0) return null;
 
@@ -507,7 +507,7 @@ async function updateComp({ key, newLabel, compositionRaw, userId, guild }) {
   return comps[newKey];
 }
 
-async function deleteComp(key) {
+async function deleteCompUnlocked(key) {
   const comps = await loadComps();
   if (!comps[key]) return false;
   delete comps[key];
@@ -581,7 +581,7 @@ async function getCompByKey(key) {
   return comps[key] || null;
 }
 
-async function createCompStructured({ label, categories, userId, eventType, iconWeapon }) {
+async function createCompStructuredUnlocked({ label, categories, userId, eventType, iconWeapon }) {
   const clean = normalizeStructuredCategories(categories);
   if (Object.keys(clean).length === 0) return null;
 
@@ -602,7 +602,7 @@ async function createCompStructured({ label, categories, userId, eventType, icon
   return { key, ...comps[key] };
 }
 
-async function updateCompStructured({ key, newLabel, categories, userId, eventType, iconWeapon }) {
+async function updateCompStructuredUnlocked({ key, newLabel, categories, userId, eventType, iconWeapon }) {
   const clean = normalizeStructuredCategories(categories);
   if (Object.keys(clean).length === 0) return null;
 
@@ -626,6 +626,16 @@ async function updateCompStructured({ key, newLabel, categories, userId, eventTy
   await saveComps(comps);
   return { key: newKey, ...comps[newKey] };
 }
+
+// Every comp mutation is a load → change → save of the one comps blob, so
+// each runs under storage.withKeyLock — two officers saving different comps
+// at the same moment used to lose whichever save landed first.
+const withCompsLock = (fn) => (...args) => storage.withKeyLock(REDIS_KEY, () => fn(...args));
+const createComp = withCompsLock(createCompUnlocked);
+const updateComp = withCompsLock(updateCompUnlocked);
+const deleteComp = withCompsLock(deleteCompUnlocked);
+const createCompStructured = withCompsLock(createCompStructuredUnlocked);
+const updateCompStructured = withCompsLock(updateCompStructuredUnlocked);
 
 // Deep-links straight to a specific build on the War Ledger — e.g. so a
 // posted event's roster can point at the exact gear for a role, not just

@@ -37,21 +37,24 @@ function getEntry(positions, userId) {
 // previously held that seat down to "officer" — there's only ever one of
 // each, so the tree can't end up with two roots.
 async function setEntry(userId, patch) {
-  const positions = await loadPositions();
-  const current = getEntry(positions, userId);
-  const next = { ...current, ...patch };
+  // Locked (storage.withKeyLock) so two roster edits at once both land.
+  return storage.withKeyLock(REDIS_KEY, async () => {
+    const positions = await loadPositions();
+    const current = getEntry(positions, userId);
+    const next = { ...current, ...patch };
 
-  if (patch.tier && (patch.tier === 'gm' || patch.tier === 'right_hand')) {
-    for (const [id, entry] of Object.entries(positions)) {
-      if (id !== userId && entry.tier === patch.tier) {
-        positions[id] = { ...getEntry(positions, id), tier: 'officer' };
+    if (patch.tier && (patch.tier === 'gm' || patch.tier === 'right_hand')) {
+      for (const [id, entry] of Object.entries(positions)) {
+        if (id !== userId && entry.tier === patch.tier) {
+          positions[id] = { ...getEntry(positions, id), tier: 'officer' };
+        }
       }
     }
-  }
 
-  positions[userId] = next;
-  await savePositions(positions);
-  return next;
+    positions[userId] = next;
+    await savePositions(positions);
+    return next;
+  });
 }
 
 // Reassigns the manual ordering within one tier in one shot — `orderedIds`
@@ -61,11 +64,13 @@ async function setEntry(userId, patch) {
 // than nudging a single delta (simpler, and self-correcting if anything
 // ever drifts).
 async function setTierOrder(tier, orderedIds) {
-  const positions = await loadPositions();
-  orderedIds.forEach((id, i) => {
-    positions[id] = { ...getEntry(positions, id), tier, order: i };
+  await storage.withKeyLock(REDIS_KEY, async () => {
+    const positions = await loadPositions();
+    orderedIds.forEach((id, i) => {
+      positions[id] = { ...getEntry(positions, id), tier, order: i };
+    });
+    await savePositions(positions);
   });
-  await savePositions(positions);
 }
 
 module.exports = {

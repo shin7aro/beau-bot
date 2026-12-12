@@ -41,17 +41,20 @@ async function loadBuildSpells(buildKey) {
 // for that build — this is what each radio click on the Spell Picker page
 // calls, so one save can't race/undo another.
 async function setBuildSpellChoice(buildKey, slotKey, groupKey, spellId) {
-  const all = await loadAllBuildSpells();
-  if (!all[buildKey]) all[buildKey] = {};
-  if (!all[buildKey][slotKey]) all[buildKey][slotKey] = {};
-  if (spellId) all[buildKey][slotKey][groupKey] = spellId;
-  else delete all[buildKey][slotKey][groupKey];
+  // Locked (storage.withKeyLock) so two picks saved at once both land.
+  return storage.withKeyLock(REDIS_KEY, async () => {
+    const all = await loadAllBuildSpells();
+    if (!all[buildKey]) all[buildKey] = {};
+    if (!all[buildKey][slotKey]) all[buildKey][slotKey] = {};
+    if (spellId) all[buildKey][slotKey][groupKey] = spellId;
+    else delete all[buildKey][slotKey][groupKey];
 
-  if (Object.keys(all[buildKey][slotKey]).length === 0) delete all[buildKey][slotKey];
-  if (Object.keys(all[buildKey]).length === 0) delete all[buildKey];
+    if (Object.keys(all[buildKey][slotKey]).length === 0) delete all[buildKey][slotKey];
+    if (Object.keys(all[buildKey]).length === 0) delete all[buildKey];
 
-  await storage.saveJSON(REDIS_KEY, DB_PATH, all);
-  return all[buildKey] || {};
+    await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+    return all[buildKey] || {};
+  });
 }
 
 module.exports = { loadAllBuildSpells, loadBuildSpells, setBuildSpellChoice };

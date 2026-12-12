@@ -33,13 +33,31 @@ function seedData() {
   return JSON.parse(fs.readFileSync(SEED_PATH, 'utf8'));
 }
 
+// Every read-modify-write below runs under storage.withKeyLock (one at a
+// time per key) — see storage.js for why.
 async function loadCategories() {
-  const data = await storage.loadJSON(CATEGORIES_REDIS_KEY, CATEGORIES_DB_PATH);
-  if (!data || !Array.isArray(data) || data.length === 0) {
-    await storage.saveJSON(CATEGORIES_REDIS_KEY, CATEGORIES_DB_PATH, DEFAULT_CATEGORIES);
-    return DEFAULT_CATEGORIES;
-  }
-  return data;
+  return storage.withKeyLock(CATEGORIES_REDIS_KEY, async () => {
+    const data = await storage.loadJSON(CATEGORIES_REDIS_KEY, CATEGORIES_DB_PATH);
+    if (!data || !Array.isArray(data) || data.length === 0) {
+      const defaults = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+      await storage.saveJSON(CATEGORIES_REDIS_KEY, CATEGORIES_DB_PATH, defaults);
+      return defaults;
+    }
+    return data;
+  });
+}
+
+// Load → change → save the category list as one locked step, so two
+// officers creating/renaming/deleting categories at once can't undo each
+// other. `mutate(categories)` edits the array in place; throwing aborts
+// without saving.
+async function updateCategories(mutate) {
+  return storage.withKeyLock(CATEGORIES_REDIS_KEY, async () => {
+    const categories = await loadCategories();
+    const result = await mutate(categories);
+    await storage.saveJSON(CATEGORIES_REDIS_KEY, CATEGORIES_DB_PATH, categories);
+    return result;
+  });
 }
 
 async function saveCategories(categories) {
@@ -48,6 +66,10 @@ async function saveCategories(categories) {
 }
 
 async function loadAllBuilds() {
+  return storage.withKeyLock(REDIS_KEY, loadAllBuildsLocked);
+}
+
+async function loadAllBuildsLocked() {
   const data = await storage.loadJSON(REDIS_KEY, DB_PATH);
   const categories = await loadCategories();
   const allTabIds = categories.map(c => c.id);
@@ -71,10 +93,14 @@ async function saveTab(tab, list) {
   const categories = await loadCategories();
   const validTabs = categories.map(c => c.id);
   if (!validTabs.includes(tab)) throw new Error(`Unknown build tab: ${tab}`);
-  const all = await loadAllBuilds();
-  all[tab] = list;
-  await storage.saveJSON(REDIS_KEY, DB_PATH, all);
-  return all[tab];
+  // Only this tab changes, but the whole blob is rewritten — locked so a
+  // save to another tab landing at the same time isn't lost.
+  return storage.withKeyLock(REDIS_KEY, async () => {
+    const all = await loadAllBuilds();
+    all[tab] = list;
+    await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+    return all[tab];
+  });
 }
 
 // Permanently clears a category's builds from storage — used when a
@@ -92,9 +118,11 @@ async function saveTab(tab, list) {
 async function purgeOrResetCategoryBuilds(id, newValue, attempts = 3) {
   for (let i = 0; i < attempts; i++) {
     try {
-      const all = await loadAllBuilds();
-      if (newValue === undefined) delete all[id]; else all[id] = newValue;
-      await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+      await storage.withKeyLock(REDIS_KEY, async () => {
+        const all = await loadAllBuilds();
+        if (newValue === undefined) delete all[id]; else all[id] = newValue;
+        await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+      });
 
       const verify = await storage.loadJSON(REDIS_KEY, DB_PATH);
       const landed = newValue === undefined
@@ -135,5 +163,6 @@ module.exports = {
   listAllForLinking,
   loadCategories,
   saveCategories,
+  updateCategories,
   purgeOrResetCategoryBuilds
 };

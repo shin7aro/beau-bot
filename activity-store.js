@@ -24,18 +24,21 @@ async function saveLog(entries) {
 // summary: short human-readable description, e.g. 'Created composition "5-man Brawl"'
 async function log(user, action, summary) {
   try {
-    const entries = await loadLog();
-    entries.unshift({
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      at: Date.now(),
-      userId: user ? user.id : null,
-      username: user ? user.username : 'Unknown',
-      role: user ? user.role : null,
-      action,
-      summary,
+    // Locked so two log lines written at the same moment can't drop each other.
+    await storage.withKeyLock(REDIS_KEY, async () => {
+      const entries = await loadLog();
+      entries.unshift({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        at: Date.now(),
+        userId: user ? user.id : null,
+        username: user ? user.username : 'Unknown',
+        role: user ? user.role : null,
+        action,
+        summary,
+      });
+      if (entries.length > MAX_ENTRIES) entries.length = MAX_ENTRIES;
+      await saveLog(entries);
     });
-    if (entries.length > MAX_ENTRIES) entries.length = MAX_ENTRIES;
-    await saveLog(entries);
   } catch (e) {
     // Never let logging failures break the actual mutation that triggered it.
     console.error('activity-store: failed to log entry', e);

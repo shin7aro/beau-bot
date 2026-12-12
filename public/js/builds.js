@@ -14,6 +14,9 @@
 const ITEM_MAP = window.ITEM_MAP;
 const ROLE_COLORS = { healer:"var(--healer)", support:"var(--support)", dps:"var(--dps)", tank:"var(--tank)", gank:"var(--gank)" };
 const ROLE_LABELS = { healer:"Healer", support:"Support", dps:"DPS", tank:"Tank", gank:"Gank" };
+// Only a known role key ever reaches a class name or lookup; anything else
+// (bad or tampered data) renders as a neutral "unknown" pill.
+function safeRole(role) { return Object.prototype.hasOwnProperty.call(ROLE_LABELS, role) ? role : 'unknown'; }
 /* ─────────────────────────────────────────
    ITEM CATALOG BY SLOT
    (derived once from ITEM_MAP so the item
@@ -56,7 +59,7 @@ function imgTag(name, size) {
   const r = size > 36 ? 7 : 5;
   const base = `width:${size}px;height:${size}px;border-radius:${r}px;border:1px solid var(--line-2);background:var(--surface-2);object-fit:contain;flex-shrink:0`;
   if (!url) return `<div style="${base}"></div>`;
-  return `<img src="${url}" width="${size}" height="${size}" style="${base}" alt="${name}" loading="lazy" onerror="this.style.opacity='0.15'">`;
+  return `<img src="${escapeHtml(url)}" width="${size}" height="${size}" style="${base}" alt="${escapeHtml(name)}" loading="lazy" onerror="this.style.opacity='0.15'">`;
 }
 
 const PENCIL_SVG = `<svg class="slot-edit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>`;
@@ -112,7 +115,7 @@ function slotCard(name, slotKey, editable, buildKey) {
     </div>`;
   return `
     <div class="slot-card gear-card${editableAttr}">
-      <span class="slot-name" title="${name}">${name}</span>
+      <span class="slot-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       <div class="slot-body-row">
         <div class="gear-visual">
           ${imgTag(name, 150)}
@@ -348,17 +351,23 @@ function createTab(opts) {
     if (!builds.length) { tbody.innerHTML = ''; empty.style.display = ''; return; }
     empty.style.display = 'none';
 
-    tbody.innerHTML = builds.map((b, i) => `
-      <tr data-idx="${i}" data-role="${b.role}">
-        <td><span class="role-pill role-${b.role}">
-          <span class="role-pill-dot" style="background:${ROLE_COLORS[b.role]}"></span>
-          ${ROLE_LABELS[b.role]}
+    // Every build field is escaped before it touches innerHTML: builds are
+    // officer-edited data from the server, and the role is only ever used
+    // as a class/lookup key once it's checked against ROLE_LABELS.
+    tbody.innerHTML = builds.map((b, i) => {
+      const role = safeRole(b.role);
+      return `
+      <tr data-idx="${i}" data-role="${role}">
+        <td><span class="role-pill role-${role}">
+          <span class="role-pill-dot" style="background:${ROLE_COLORS[role] || 'var(--ink-faint)'}"></span>
+          ${ROLE_LABELS[role] || 'Unknown'}
         </span></td>
         <td><div class="weapon-cell">
           ${imgTag(b.weapon, 27)}
-          <span class="weapon-name" title="${b.weapon}">${b.weapon || 'Unnamed build'}</span>
+          <span class="weapon-name" title="${escapeHtml(b.weapon || '')}">${b.weapon ? escapeHtml(b.weapon) : 'Unnamed build'}</span>
         </div></td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
 
     tbody.querySelectorAll('tr').forEach(row => {
       row.addEventListener('click', (e) => {
@@ -393,20 +402,21 @@ function createTab(opts) {
     card.classList.add('visible');
     pane.classList.add('open');
 
-    const color = ROLE_COLORS[b.role];
+    const role = safeRole(b.role);
+    const color = ROLE_COLORS[role] || 'var(--ink-faint)';
     const buildKey = `${opts.tabKey}:${workingBuilds.indexOf(b)}`;
 
     card.innerHTML = `
       <div class="card-header">
         <div class="card-role-bar" style="background:${color}"></div>
         <div class="card-title-row">
-          <div class="card-title">${b.weapon || 'Unnamed build'}</div>
+          <div class="card-title">${b.weapon ? escapeHtml(b.weapon) : 'Unnamed build'}</div>
           ${editable ? `<button class="card-delete-btn" type="button" title="Delete this build">${TRASH_SVG}</button>` : ''}
         </div>
         <div class="card-meta">
-          <button class="role-pill role-${b.role}${editable ? ' role-pill-btn' : ''}" type="button" title="${editable ? 'Click to change role' : ''}">
+          <button class="role-pill role-${role}${editable ? ' role-pill-btn' : ''}" type="button" title="${editable ? 'Click to change role' : ''}">
             <span class="role-pill-dot" style="background:${color}"></span>
-            ${ROLE_LABELS[b.role]}
+            ${ROLE_LABELS[role] || 'Unknown'}
           </button>
         </div>
       </div>
