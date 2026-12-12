@@ -33,6 +33,7 @@ const announcementsStore = require('./announcements-store');
 const announcementRender = require('./announcement-render');
 const giveawayStore = require('./giveaway-store');
 const giveawayRender = require('./giveaway-render');
+const giveawayLive = require('./giveaway-live');
 
 const router = express.Router();
 
@@ -1483,6 +1484,9 @@ function cleanGiveawayConfig(body) {
       if (to < from) return { error: 'The end date is before the start date.' };
     }
     config.pool = { mode: 'attendance', window, from, to, minOps };
+  } else if (pool.mode === 'signup') {
+    config.pool = { mode: 'signup' };
+    config.tickets = 'equal'; // everyone who presses Enter gets one ticket
   } else if (pool.mode === 'manual') {
     const ids = Array.isArray(pool.userIds) ? [...new Set(pool.userIds.map(String).filter((id) => DISCORD_ID_RE.test(id)))] : [];
     if (!ids.length) return { error: 'Pick at least one person.' };
@@ -1630,6 +1634,123 @@ router.get('/api/giveaways', auth.requireOfficer, async (req, res) => {
   res.json(await giveawayStore.list());
 });
 
+// ── Open giveaways (members press "Enter giveaway") ──
+const GIVEAWAY_MAX_OPEN_DAYS = 60;
+
+// Starts one: saves it as open and posts the message with the Enter button
+// in the channel the officer picked (required — it's how people enter).
+router.post('/api/giveaways/open', auth.requireOfficer, async (req, res) => {
+  const body = req.body || {};
+  const prize = String(body.prize || '').trim();
+  if (!prize) return res.status(400).json({ error: 'Name the prize.' });
+  if (prize.length > GIVEAWAY_PRIZE_MAX) return res.status(400).json({ error: `Keep the prize under ${GIVEAWAY_PRIZE_MAX} characters.` });
+  const count = Math.floor(Number(body.winners));
+  if (!Number.isFinite(count) || count < 1 || count > GIVEAWAY_MAX_WINNERS) {
+    return res.status(400).json({ error: `Number of winners must be 1 to ${GIVEAWAY_MAX_WINNERS}.` });
+  }
+  const endsAt = Math.floor(Number(body.endsAt));
+  if (!Number.isFinite(endsAt) || endsAt < Date.now() + 60 * 1000) return res.status(400).json({ error: 'Pick an end date and time at least a minute from now.' });
+  if (endsAt > Date.now() + GIVEAWAY_MAX_OPEN_DAYS * DAY_MS) return res.status(400).json({ error: `The end date can be at most ${GIVEAWAY_MAX_OPEN_DAYS} days away.` });
+  const { config, error } = cleanGiveawayConfig({ ...body, pool: { mode: 'signup' } });
+  if (error) return res.status(400).json({ error });
+
+  const client = requireDiscordClient(res);
+  if (!client) return;
+  const channel = giveawayChannel(client, body.channelId);
+  if (!channel) return res.status(400).json({ error: 'Pick a channel the bot can post in — people enter from that message.' });
+
+  const record = await giveawayStore.create({
+    source: 'site',
+    status: 'open',
+    prize,
+    winnersRequested: count,
+    config,
+    scopeLabel: 'Everyone who pressed Enter giveaway',
+    endsAt,
+    entries: [],
+    entrants: [],
+    totalTickets: 0,
+    winners: [],
+    drawnBy: giveawayUser(req),
+  });
+
+  let message;
+  try {
+    message = await channel.send(giveawayRender.buildOpenMessage(record));
+  } catch (err) {
+    console.error('Failed to post the giveaway message', err);
+    await giveawayStore.update(record.id, (r) => { r.status = 'cancelled'; r.cancelledAt = Date.now(); r.cancelledBy = giveawayUser(req); });
+    return res.status(400).json({ error: "Couldn't post in that channel — check the bot has access to it." });
+  }
+  const updated = await giveawayStore.update(record.id, (r) => {
+    r.channelId = channel.id;
+    r.channelName = channel.name;
+    r.messageId = message.id;
+    r.postedAt = Date.now();
+  });
+  activityStore.log(req.user, 'giveaway.open', `Started the "${prize}" giveaway in #${channel.name}, ending ${new Date(endsAt).toISOString()}`);
+  res.status(201).json(updated ? updated.record : record);
+});
+
+// Any logged-in member: the giveaways they can enter right now, and
+// whether they're already in.
+router.get('/api/giveaways/open', auth.requireMember, async (req, res) => {
+  const open = await giveawayStore.listOpen();
+  const out = [];
+  for (const r of open) {
+    const entered = (r.entries || []).some((e) => e.id === req.user.id);
+    out.push({
+      id: r.id,
+      prize: r.prize,
+      winnersRequested: r.winnersRequested,
+      endsAt: r.endsAt,
+      entryCount: (r.entries || []).length,
+      entered,
+      cantEnter: entered ? null : await giveawayLive.eligibilityReason(r, req.user.id),
+      excluded: giveawayRender.exclusionsLine(r.config && r.config.exclude),
+      channelName: r.channelName || null,
+    });
+  }
+  res.json(out);
+});
+
+router.post('/api/giveaways/:id/enter', auth.requireMember, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const user = { id: req.user.id, username: req.user.username };
+  const out = await giveawayStore.enter(req.params.id, user, (record) => giveawayLive.eligibilityReason(record, user.id));
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'closed') return res.status(400).json({ error: 'This giveaway has ended.' });
+  if (out.error === 'not_eligible') return res.status(403).json({ error: out.reason });
+  if (!out.already) giveawayLive.scheduleRefresh(req.params.id);
+  res.json({ entered: true, entryCount: (out.record.entries || []).length });
+});
+
+router.post('/api/giveaways/:id/leave', auth.requireMember, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const out = await giveawayStore.leave(req.params.id, req.user.id);
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'closed') return res.status(400).json({ error: 'This giveaway has ended.' });
+  if (out.removed) giveawayLive.scheduleRefresh(req.params.id);
+  res.json({ entered: false, entryCount: (out.record.entries || []).length });
+});
+
+// Officer: draw an open giveaway now instead of waiting for its deadline.
+router.post('/api/giveaways/:id/end-now', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  if (!requireDiscordClient(res)) return;
+  const record = await giveawayLive.closeAndDraw(req.params.id, { force: true, by: giveawayUser(req) });
+  if (!record) return res.status(400).json({ error: "This giveaway isn't open any more." });
+  res.json(record);
+});
+
+router.post('/api/giveaways/:id/cancel', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const out = await giveawayLive.cancel(req.params.id, giveawayUser(req));
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'not_open') return res.status(400).json({ error: "This giveaway isn't open any more." });
+  res.json(out.record);
+});
+
 router.get('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
   if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
   const record = await giveawayStore.get(req.params.id);
@@ -1651,6 +1772,7 @@ router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
   }
   const { config, error } = cleanGiveawayConfig(body);
   if (error) return res.status(400).json({ error });
+  if (config.pool.mode === 'signup') return res.status(400).json({ error: 'Giveaways people enter themselves are started with "Start giveaway", not drawn straight away.' });
 
   // Check the channel before drawing, so a bad pick doesn't leave a saved
   // draw that never got announced.

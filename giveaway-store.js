@@ -12,6 +12,16 @@
 // (an unbiased, cryptographically secure source). The old /giveaway used
 // `sort(() => Math.random() - 0.5)`, which doesn't shuffle evenly.
 //
+// Two kinds of giveaway:
+//   - instant: an officer draws on the spot from a computed entrant list
+//     (status "drawn" from the start — older records have no status at
+//     all and count as drawn too);
+//   - open ("signup" pool): members press "Enter giveaway" on the Discord
+//     message or the site until `endsAt`, then giveaway-live.js draws the
+//     winners automatically. Status goes open → drawing → drawn, or
+//     open → cancelled. `entries` holds everyone who pressed Enter;
+//     `entrants` is filled in at draw time with the ones still eligible.
+//
 // Shape in Redis: { items: { [id]: record } }. Updates go through
 // storage.updateJSON (one locked load → change → save), so two officers
 // rerolling or ticking "prize handed out" at once can't overwrite each
@@ -66,9 +76,79 @@ async function list() {
     .map(summarize);
 }
 
+function statusOf(record) {
+  return record.status || 'drawn';
+}
+
 function summarize(record) {
-  const { entrants, ...rest } = record;
-  return { ...rest, entrantCount: (entrants || []).length };
+  const { entrants, entries, ...rest } = record;
+  return {
+    ...rest,
+    status: statusOf(record),
+    entrantCount: (entrants || []).length,
+    entryCount: (entries || []).length,
+  };
+}
+
+// Open giveaways (members can still enter), soonest deadline first.
+async function listOpen() {
+  const { items } = await loadAll();
+  return Object.values(items)
+    .filter((r) => statusOf(r) === 'open')
+    .sort((a, b) => a.endsAt - b.endsAt);
+}
+
+// Giveaways whose deadline has passed and still need drawing — including
+// any stuck in "drawing" for a while (the process restarted mid-draw).
+async function listDue(now = Date.now()) {
+  const { items } = await loadAll();
+  return Object.values(items).filter((r) =>
+    (statusOf(r) === 'open' && r.endsAt <= now) ||
+    (statusOf(r) === 'drawing' && (r.drawingAt || 0) < now - 5 * 60 * 1000));
+}
+
+// Adds someone to an open giveaway. `check(record)` may return a reason
+// string to refuse them (eligibility rules live in giveaway-live.js).
+// Returns { record, already } | { error, reason? }.
+async function enter(id, user, check) {
+  const out = await update(id, async (record) => {
+    if (statusOf(record) !== 'open' || record.endsAt <= Date.now()) return { error: 'closed' };
+    record.entries = record.entries || [];
+    if (record.entries.some((e) => e.id === user.id)) return { already: true };
+    const reason = check ? await check(record) : null;
+    if (reason) return { error: 'not_eligible', reason };
+    record.entries.push({ id: user.id, username: user.username, at: Date.now() });
+    return { already: false };
+  });
+  if (!out) return { error: 'not_found' };
+  if (out.result.error) return out.result;
+  return { record: out.record, already: out.result.already };
+}
+
+async function leave(id, userId) {
+  const out = await update(id, (record) => {
+    if (statusOf(record) !== 'open' || record.endsAt <= Date.now()) return { error: 'closed' };
+    const before = (record.entries || []).length;
+    record.entries = (record.entries || []).filter((e) => e.id !== userId);
+    return { removed: record.entries.length < before };
+  });
+  if (!out) return { error: 'not_found' };
+  if (out.result.error) return out.result;
+  return { record: out.record, removed: out.result.removed };
+}
+
+// Marks an open (or stuck) giveaway as being drawn, so only one draw runs.
+// Returns the record, or null if it wasn't ready to draw.
+async function claimForDraw(id, { force = false } = {}) {
+  const out = await update(id, (record) => {
+    const status = statusOf(record);
+    const stuck = status === 'drawing' && (record.drawingAt || 0) < Date.now() - 5 * 60 * 1000;
+    if (!(status === 'open' && (force || record.endsAt <= Date.now())) && !stuck) return false;
+    record.status = 'drawing';
+    record.drawingAt = Date.now();
+    return true;
+  });
+  return out && out.result ? out.record : null;
 }
 
 async function get(id) {
@@ -78,11 +158,12 @@ async function get(id) {
 
 // Everyone who won (and wasn't rerolled away) in a real giveaway drawn on
 // or after `sinceMs` — feeds the "leave out recent winners" option.
-async function recentWinnerIds(sinceMs) {
+async function recentWinnerIds(sinceMs, exceptId = null) {
   const { items } = await loadAll();
   const ids = new Set();
   for (const record of Object.values(items)) {
-    if (record.createdAt < sinceMs) continue;
+    if (record.id === exceptId) continue;
+    if ((record.drawnAt || record.createdAt) < sinceMs) continue;
     for (const w of record.winners || []) ids.add(w.id);
   }
   return ids;
@@ -168,6 +249,12 @@ async function reroll(id, winnerId, { by, reason }, randomInt = crypto.randomInt
 
 module.exports = {
   drawWeighted,
+  statusOf,
+  listOpen,
+  listDue,
+  enter,
+  leave,
+  claimForDraw,
   list,
   get,
   create,

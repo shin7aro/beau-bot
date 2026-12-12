@@ -4,7 +4,9 @@
 // Winners are pinged in the message text (embeds don't ping), and
 // allowedMentions limits pings to exactly those winners.
 
-const { EmbedBuilder } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+
+const SITE_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 
 const GIVEAWAY_COLOR = 0xf1c40f;
 
@@ -46,4 +48,62 @@ function buildRerollMessage(record, reroll) {
   };
 }
 
-module.exports = { buildResultMessage, buildRerollMessage };
+// What can't enter, in plain words, for the open giveaway's embed.
+function exclusionsLine(exclude = {}) {
+  const parts = [];
+  if (exclude.officers) parts.push('officers and the GM');
+  if (exclude.recentWinners) parts.push('anyone who won in the last 30 days');
+  if (exclude.inactive) parts.push('inactive members');
+  if (!parts.length) return null;
+  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// The message for an open giveaway ("signup" pool): an Enter button while
+// it's open; after the deadline the button is disabled and the embed shows
+// the result (or that it was cancelled).
+function buildOpenMessage(record) {
+  const status = record.status || 'drawn';
+  const ends = Math.floor((record.endsAt || Date.now()) / 1000);
+  const entries = (record.entries || []).length;
+  const embed = new EmbedBuilder().setColor(GIVEAWAY_COLOR).setTitle(`🎉 Giveaway: ${String(record.prize).slice(0, 200)}`);
+
+  if (status === 'open' || status === 'drawing') {
+    embed.setDescription(
+      `Press **Enter giveaway** below${SITE_URL ? ' or on the site' : ''} for a chance to win.\n` +
+      (status === 'drawing' ? 'Entries are closed — drawing the winners now.' : `Ends <t:${ends}:F> (<t:${ends}:R>).`)
+    );
+  } else if (status === 'cancelled') {
+    embed.setDescription('This giveaway was cancelled. Nobody won.');
+  } else {
+    const winners = record.winners || [];
+    embed.setDescription(
+      winners.length
+        ? `Ended <t:${ends}:F>. ${winners.length === 1 ? 'Winner' : 'Winners'}: ${winners.map((w) => `<@${w.id}>`).join(', ')}`
+        : `Ended <t:${ends}:F>. Nobody eligible entered, so there's no winner.`
+    );
+  }
+  embed.addFields(
+    { name: (record.winnersRequested || 1) === 1 ? 'Winner' : 'Winners', value: String(record.winnersRequested || 1), inline: true },
+    { name: 'Entries', value: String(entries), inline: true }
+  );
+  const excluded = exclusionsLine(record.config && record.config.exclude);
+  if (excluded) embed.addFields({ name: "Can't enter", value: excluded });
+  embed.setFooter({ text: `Started by ${record.drawnBy ? record.drawnBy.username : 'an officer'}` });
+
+  const open = status === 'open';
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`giveaway_enter:${record.id}`)
+      .setStyle(open ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setLabel(open ? 'Enter giveaway' : status === 'cancelled' ? 'Cancelled' : 'Giveaway ended')
+      .setEmoji('🎉')
+      .setDisabled(!open)
+  );
+  if (SITE_URL) {
+    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open on the site').setURL(`${SITE_URL}/giveaways.html`));
+  }
+  return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
+}
+
+module.exports = { buildResultMessage, buildRerollMessage, buildOpenMessage, exclusionsLine };

@@ -46,6 +46,7 @@ const storage = require('./storage');
 const activityStore = require('./activity-store');
 const giveawayStore = require('./giveaway-store');
 const giveawayRender = require('./giveaway-render');
+const giveawayLive = require('./giveaway-live');
 const buildsStore = require('./builds-store');
 const itemMap = require('./item-map');
 const spellMap = require('./spell-map');
@@ -320,6 +321,10 @@ require('./web-auth.js').setClient(client);
 
 client.once(Events.ClientReady, async (c) => {
   console.log(`Logged in as ${c.user.tag}`);
+
+  // Open giveaways: draws any whose deadline passed (including while the
+  // bot was offline) and keeps checking every 15 seconds.
+  giveawayLive.start(c);
 
   // Application emojis (the ones uploaded via the Discord Developer Portal)
   // aren't guild-scoped, so there's no gateway event that pushes them into
@@ -1593,6 +1598,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
         await interaction.editReply({ content: `Deleted the split for **${split.lootName}** — it's out of the all-time totals too.` });
         return;
       }
+    }
+
+    // ----- open giveaway buttons: "Enter giveaway" / "Leave giveaway" -----
+    if (interaction.isButton() && (interaction.customId.startsWith('giveaway_enter:') || interaction.customId.startsWith('giveaway_leave:'))) {
+      await giveawayLive.handleButton(interaction);
+      return;
     }
 
     // ----- loot split buttons: "I took my split" / "Donate my share" -----

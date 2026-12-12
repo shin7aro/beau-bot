@@ -38,18 +38,18 @@
     <a href="events.html" class="logged-in-only" id="events-nav-link">Events</a>
     <a href="loot.html" class="logged-in-only" id="loot-nav-link">Loot Manager</a>
     <a href="comps.html" class="officer-only" id="comps-nav-link">Compositions</a>
-    <a href="giveaways.html" class="officer-only active" id="giveaways-nav-link">Giveaways</a>
+    <a href="giveaways.html" class="logged-in-only active" id="giveaways-nav-link">Giveaways</a>
   </nav>
   <div class="header-actions">
     <div id="auth-control"></div>
   </div>
 </header>
 
-<!-- GATE: shown until we know the visitor is an officer/admin -->
+<!-- GATE: shown to visitors who aren't logged in -->
 <div class="wrap section" id="gate-message" style="display:none">
   <div class="section-head">
-    <h2 class="section-title">This page is for officers</h2>
-    <p class="section-sub">Giveaways are run by officers. If you won something, the bot pings you in Discord. Officers: log in with a Discord account that holds the Officer or Admin role.</p>
+    <h2 class="section-title">Log in to see giveaways</h2>
+    <p class="section-sub">Guild members can enter open giveaways here or on the Discord message. Log in with your Discord account to continue.</p>
   </div>
   <a class="cta-primary" href="/auth/login?returnTo=/giveaways.html" style="display:inline-flex">Log in with Discord</a>
 </div>
@@ -65,12 +65,18 @@
 <!-- MAIN (hidden until authorized) -->
 <main id="gw-app" style="display:none">
   <div class="ovh-head">
-    <div class="ovh-eyebrow">Officers only</div>
     <h1 class="ovh-title">Giveaways</h1>
-    <p class="ovh-sub">Reward the people who show up. Choose who can enter, see everyone's odds before you draw, and keep a record of every prize.</p>
+    <p class="ovh-sub" id="gw-sub">Enter open giveaways before their deadline. Winners are drawn automatically and pinged in Discord.</p>
   </div>
 
   <div class="gw-wrap">
+    <section class="gw-panel" id="gw-open-panel" aria-labelledby="gw-open-title">
+      <h2 class="gw-h2" id="gw-open-title">Open giveaways</h2>
+      <div class="gw-open-list" id="gw-open-list"></div>
+    </section>
+
+    <div class="gw-officer" id="gw-officer" hidden>
+    <div class="gw-officer-label">Officer tools</div>
     <section class="gw-panel gw-result" id="gw-result" hidden aria-live="polite"></section>
 
     <div class="gw-layout">
@@ -92,7 +98,16 @@
           <label class="gw-choice"><input type="radio" name="gw-pool" value="event"><span><strong>Everyone who attended one event</strong><small>Pick a closed event. No-shows are left out.</small></span></label>
           <label class="gw-choice"><input type="radio" name="gw-pool" value="attendance" checked><span><strong>Everyone who attended enough ops</strong><small>Counts closed ops in a time window.</small></span></label>
           <label class="gw-choice"><input type="radio" name="gw-pool" value="manual"><span><strong>People you pick</strong><small>Choose names from the roster.</small></span></label>
+          <label class="gw-choice"><input type="radio" name="gw-pool" value="signup"><span><strong>Everyone who presses Enter giveaway</strong><small>Members enter on the Discord message or here until a deadline, then the bot draws the winners.</small></span></label>
         </fieldset>
+
+        <div class="gw-sub" data-pool="signup" hidden>
+          <div class="gw-field">
+            <label for="gw-ends">Draw the winners on</label>
+            <input id="gw-ends" type="datetime-local">
+            <span class="gw-muted" id="gw-ends-note">Your local time. The bot draws automatically at that moment.</span>
+          </div>
+        </div>
 
         <div class="gw-sub" data-pool="event" hidden>
           <div class="gw-field">
@@ -153,6 +168,18 @@
       </form>
 
       <section class="gw-panel gw-preview" aria-labelledby="gw-preview-title">
+        <div class="gw-signup-info" id="gw-signup-info" hidden>
+          <h2 class="gw-h2">How it works</h2>
+          <ol class="gw-steps">
+            <li>The bot posts the giveaway in the channel you pick, with an <strong>Enter giveaway</strong> button.</li>
+            <li>Members press it there or on this page until the deadline. The "leave out" options are checked when they enter and again at the draw.</li>
+            <li>At the deadline the bot draws the winners, posts them under the giveaway and pings them. You can also end it early or cancel it.</li>
+          </ol>
+          <div class="gw-draw-row">
+            <button type="button" class="gw-btn-primary" id="gw-start">Start giveaway</button>
+          </div>
+        </div>
+        <div id="gw-preview-body">
         <div class="gw-preview-head">
           <h2 class="gw-h2" id="gw-preview-title">Who's in</h2>
           <span class="gw-muted" id="gw-totals"></span>
@@ -169,13 +196,15 @@
           <button type="button" class="btn" id="gw-test">Test draw</button>
           <span class="gw-muted gw-draw-note">The server draws with a secure random pick and saves each draw with everyone who entered. A test draw saves nothing and pings no one.</span>
         </div>
+        </div>
       </section>
     </div>
 
     <section class="gw-panel" aria-labelledby="gw-history-title">
-      <h2 class="gw-h2" id="gw-history-title">Past giveaways</h2>
+      <h2 class="gw-h2" id="gw-history-title">All giveaways</h2>
       <div id="gw-history"></div>
     </section>
+    </div>
   </div>
 </main>
 

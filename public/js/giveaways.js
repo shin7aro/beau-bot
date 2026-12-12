@@ -1,5 +1,12 @@
 /* ─────────────────────────────────────────
-   GIVEAWAYS PAGE (officers/admins only)
+   GIVEAWAYS PAGE
+
+   Every logged-in member sees "Open giveaways" and can enter or leave
+   them (same as the Enter button on the Discord message). Everything
+   below that — starting and drawing giveaways — is officers/admins only,
+   on the page and on the server.
+
+   Officer tools:
 
    The form describes who can enter; the server works out the actual
    entrant list (POST /api/giveaways/preview) and draws from that same
@@ -21,6 +28,8 @@ const gw = {
   current: null,          // giveaway shown in the result panel
   history: [],
   busy: false,
+  open: [],               // open giveaways for the member section
+  officer: false,
 };
 
 function escapeHtml(s) {
@@ -28,7 +37,10 @@ function escapeHtml(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
+function plural(n, word) {
+  if (n === 1) return `${n} ${word}`;
+  return `${n} ${/[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`}`;
+}
 function people(n) { return `${n} ${n === 1 ? 'person' : 'people'}`; }
 function pct(part, total) { return total ? `${((part / total) * 100).toFixed(1)}%` : '0%'; }
 function fmtDate(ms) {
@@ -57,14 +69,15 @@ function poolMode() {
   return checked ? checked.value : 'attendance';
 }
 function ticketMode() {
-  if (poolMode() === 'manual') return 'equal';
+  if (poolMode() === 'manual' || poolMode() === 'signup') return 'equal';
   const checked = document.querySelector('input[name="gw-tickets"]:checked');
   return checked ? checked.value : 'equal';
 }
 function readSettings() {
   const mode = poolMode();
   let pool;
-  if (mode === 'event') pool = { mode, eventId: $('gw-event').value };
+  if (mode === 'signup') pool = { mode };
+  else if (mode === 'event') pool = { mode, eventId: $('gw-event').value };
   else if (mode === 'manual') pool = { mode, userIds: [...gw.picked] };
   else {
     pool = { mode, window: $('gw-window').value, minOps: Number($('gw-min').value) };
@@ -91,10 +104,17 @@ function syncFormUi() {
   document.querySelectorAll('.gw-sub').forEach((el) => { el.hidden = el.dataset.pool !== mode; });
   document.querySelectorAll('.gw-choice').forEach((el) => el.classList.toggle('is-on', el.querySelector('input').checked));
   $('gw-custom-dates').hidden = $('gw-window').value !== 'custom';
+  const fixedTickets = mode === 'manual' || mode === 'signup';
   const ticketsSet = $('gw-tickets-fieldset');
-  ticketsSet.disabled = mode === 'manual';
-  ticketsSet.classList.toggle('is-disabled', mode === 'manual');
+  ticketsSet.disabled = fixedTickets;
+  ticketsSet.classList.toggle('is-disabled', fixedTickets);
+  // An open giveaway lives on its Discord message, so it always posts.
+  const signup = mode === 'signup';
+  if (signup) $('gw-post').checked = true;
+  $('gw-post').disabled = signup;
   $('gw-channel').disabled = !$('gw-post').checked;
+  $('gw-signup-info').hidden = !signup;
+  $('gw-preview-body').hidden = signup;
   const n = winnersWanted();
   $('gw-draw').textContent = `Draw ${plural(n, 'winner')}`;
 }
@@ -145,6 +165,7 @@ async function loadPreview() {
   const seq = ++gw.previewSeq;
   const settings = readSettings();
   const body = $('gw-entrants');
+  if (settings.pool.mode === 'signup') return; // entrants are whoever presses Enter
   if (settings.pool.mode === 'manual' && !settings.pool.userIds.length) {
     gw.preview = null;
     renderPreview(null, 'Pick at least one person.');
@@ -257,6 +278,141 @@ async function draw(test) {
   }
 }
 
+/* ---------- start an open giveaway ---------- */
+function endsAtFromInput() {
+  const v = $('gw-ends').value;
+  if (!v) return null;
+  const ms = new Date(v).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+async function startOpen() {
+  if (gw.busy) return;
+  const prize = $('gw-prize').value.trim();
+  if (!prize) { toast('Name the prize first.'); $('gw-prize').focus(); return; }
+  const endsAt = endsAtFromInput();
+  if (!endsAt) { toast('Pick when the winners are drawn.'); $('gw-ends').focus(); return; }
+  if (endsAt < Date.now() + 60 * 1000) { toast('Pick a time at least a minute from now.'); $('gw-ends').focus(); return; }
+  const channelId = $('gw-channel').value;
+  if (!channelId) { toast('Pick the channel to post the giveaway in.'); $('gw-channel').focus(); return; }
+  const count = winnersWanted();
+  const channel = gw.options.channels.find((c) => c.id === channelId);
+  const ok = await window.confirmDialog({
+    title: 'Start this giveaway?',
+    message: `Prize: ${prize}. ${plural(count, 'winner')}, drawn ${fmtDateTime(endsAt)}. The bot posts it in #${channel ? channel.name : 'channel'} with an Enter button.`,
+    confirmLabel: 'Start giveaway',
+    danger: false,
+  });
+  if (!ok) return;
+  gw.busy = true;
+  $('gw-start').disabled = true;
+  try {
+    const settings = readSettings();
+    gw.current = await api('/api/giveaways/open', {
+      method: 'POST',
+      body: { prize, winners: count, endsAt, channelId, exclude: settings.exclude },
+    });
+    renderResult();
+    toast('Giveaway started.');
+    loadHistory();
+    loadOpen();
+    $('gw-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    gw.busy = false;
+    $('gw-start').disabled = false;
+  }
+}
+
+function fmtDateTime(ms) {
+  return new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function timeLeft(ms) {
+  const left = ms - Date.now();
+  if (left <= 0) return 'drawing now…';
+  const s = Math.floor(left / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (d) return `${d}d ${h}h ${m}m`;
+  if (h) return `${h}h ${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s`;
+  return `${m}m ${String(sec).padStart(2, '0')}s`;
+}
+
+/* ---------- open giveaways (every member) ---------- */
+async function loadOpen() {
+  try {
+    gw.open = await api('/api/giveaways/open');
+    renderOpen();
+  } catch (err) {
+    $('gw-open-list').innerHTML = `<p class="gw-muted">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function renderOpen() {
+  const el = $('gw-open-list');
+  if (!gw.open.length) {
+    el.innerHTML = '<p class="gw-muted">No open giveaways right now. When an officer starts one, it shows up here and in Discord.</p>';
+    return;
+  }
+  el.innerHTML = gw.open.map((g) => {
+    let action;
+    if (g.entered) action = `<span class="gw-in">You're in</span><button type="button" class="btn gw-btn-sm" data-leave="${escapeHtml(g.id)}">Leave</button>`;
+    else if (g.cantEnter) action = `<span class="gw-muted">${escapeHtml(g.cantEnter)}</span>`;
+    else action = `<button type="button" class="gw-btn-primary" data-enter="${escapeHtml(g.id)}">Enter giveaway</button>`;
+    return `
+      <article class="gw-open-card${g.entered ? ' is-in' : ''}">
+        <div class="gw-open-main">
+          <h3 class="gw-open-prize">${escapeHtml(g.prize)}</h3>
+          <span class="gw-muted">${plural(g.winnersRequested, 'winner')} · ${plural(g.entryCount, 'entry')} so far${g.channelName ? ` · also in #${escapeHtml(g.channelName)}` : ''}</span>
+          ${g.excluded ? `<span class="gw-muted">Not open to ${escapeHtml(g.excluded.charAt(0).toLowerCase() + g.excluded.slice(1))}</span>` : ''}
+        </div>
+        <div class="gw-open-time">
+          <span class="gw-countdown num" data-ends="${g.endsAt}">${timeLeft(g.endsAt)}</span>
+          <span class="gw-muted">Drawn ${fmtDateTime(g.endsAt)}</span>
+        </div>
+        <div class="gw-open-action">${action}</div>
+      </article>`;
+  }).join('');
+  el.querySelectorAll('[data-enter]').forEach((b) => b.addEventListener('click', () => enterOrLeave(b, b.dataset.enter, 'enter')));
+  el.querySelectorAll('[data-leave]').forEach((b) => b.addEventListener('click', () => enterOrLeave(b, b.dataset.leave, 'leave')));
+}
+
+async function enterOrLeave(button, id, action) {
+  button.disabled = true;
+  try {
+    await api(`/api/giveaways/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    toast(action === 'enter' ? "You're in! Winners are pinged in Discord." : "You've left the giveaway.");
+    await loadOpen();
+    if (gw.current && gw.current.id === id && gw.officer) openGiveaway(id, { scroll: false });
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+}
+
+// Countdowns tick every second; once one runs out, give the bot a moment
+// to draw, then refresh the lists.
+let reloadAfterDraw = null;
+setInterval(() => {
+  let expired = false;
+  document.querySelectorAll('.gw-countdown[data-ends]').forEach((el) => {
+    const ends = Number(el.dataset.ends);
+    el.textContent = timeLeft(ends);
+    if (ends <= Date.now()) expired = true;
+  });
+  if (expired && !reloadAfterDraw) {
+    reloadAfterDraw = setTimeout(() => {
+      reloadAfterDraw = null;
+      loadOpen();
+      if (gw.officer) {
+        loadHistory();
+        if (gw.current && gw.current.id && gw.current.status === 'open') openGiveaway(gw.current.id, { scroll: false });
+      }
+    }, 20000);
+  }
+}, 1000);
+
 /* ---------- result panel ---------- */
 function avatarFor(id) {
   const all = [...(gw.preview ? gw.preview.entrants : []), ...gw.options.members];
@@ -264,10 +420,80 @@ function avatarFor(id) {
   return window.discordAvatarUrl(id, hit ? hit.avatar : null, 64);
 }
 
+function renderOpenRecord(r, el) {
+  const entries = r.entries || [];
+  const cancelled = r.status === 'cancelled';
+  el.hidden = false;
+  el.classList.remove('is-test');
+  el.innerHTML = `
+    <div class="gw-result-head">
+      <h2 class="gw-h2">${escapeHtml(r.prize)}</h2>
+      <span class="gw-muted">${cancelled ? `Cancelled${r.cancelledBy ? ` by ${escapeHtml(r.cancelledBy.username)}` : ''}` : `Open · started by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`}${r.channelName ? ` · posted in #${escapeHtml(r.channelName)}` : ''}</span>
+    </div>
+    ${cancelled ? '' : `<div class="gw-open-time gw-open-time-lg">
+      <span class="gw-countdown num" data-ends="${r.endsAt}">${timeLeft(r.endsAt)}</span>
+      <span class="gw-muted">${plural(r.winnersRequested || 1, 'winner')}, drawn ${fmtDateTime(r.endsAt)}</span>
+    </div>`}
+    <div>
+      <h3 class="gw-h3">${plural(entries.length, 'entry')}</h3>
+      ${entries.length ? `<ul class="gw-entry-list">${entries.map((e) => `<li><span class="gw-person"><img src="${avatarFor(e.id)}" alt="" loading="lazy"><span>${escapeHtml(e.username)}</span></span></li>`).join('')}</ul>` : '<p class="gw-muted">Nobody has entered yet.</p>'}
+    </div>
+    ${cancelled ? '' : `<div class="gw-result-actions">
+      <button type="button" class="gw-btn-primary gw-btn-sm" id="gw-end-now">End now and draw</button>
+      <button type="button" class="btn gw-btn-sm" id="gw-cancel">Cancel giveaway</button>
+      <span class="gw-muted">Entries are re-checked against the "leave out" rules at the draw.</span>
+    </div>`}`;
+  const endNow = $('gw-end-now');
+  if (endNow) endNow.addEventListener('click', endNowCurrent);
+  const cancelBtn = $('gw-cancel');
+  if (cancelBtn) cancelBtn.addEventListener('click', cancelCurrent);
+}
+
+async function endNowCurrent() {
+  const ok = await window.confirmDialog({
+    title: 'End this giveaway now?',
+    message: `The bot draws ${plural(gw.current.winnersRequested || 1, 'winner')} from the ${plural((gw.current.entries || []).length, 'entry')} so far and announces them in Discord.`,
+    confirmLabel: 'End and draw',
+    danger: false,
+  });
+  if (!ok) return;
+  $('gw-end-now').disabled = true;
+  try {
+    gw.current = await api(`/api/giveaways/${encodeURIComponent(gw.current.id)}/end-now`, { method: 'POST' });
+    renderResult();
+    toast('Winners drawn and announced.');
+    loadHistory();
+    loadOpen();
+  } catch (err) {
+    toast(err.message);
+    $('gw-end-now').disabled = false;
+  }
+}
+
+async function cancelCurrent() {
+  const ok = await window.confirmDialog({
+    title: 'Cancel this giveaway?',
+    message: 'Nobody will win. The Discord message is updated to say it was cancelled.',
+    confirmLabel: 'Cancel giveaway',
+    cancelLabel: 'Keep it',
+  });
+  if (!ok) return;
+  try {
+    gw.current = await api(`/api/giveaways/${encodeURIComponent(gw.current.id)}/cancel`, { method: 'POST' });
+    renderResult();
+    toast('Giveaway cancelled.');
+    loadHistory();
+    loadOpen();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
 function renderResult() {
   const r = gw.current;
   const el = $('gw-result');
   if (!r) { el.hidden = true; el.innerHTML = ''; return; }
+  if (r.status === 'open' || r.status === 'drawing' || r.status === 'cancelled') { renderOpenRecord(r, el); return; }
   const test = r.test === true;
   const total = r.totalTickets || 0;
   const cards = (r.winners || []).map((w, i) => `
@@ -307,7 +533,7 @@ function renderResult() {
   el.innerHTML = `
     <div class="gw-result-head">
       <h2 class="gw-h2">${test ? 'Test draw: ' : ''}${escapeHtml(r.prize)}</h2>
-      <span class="gw-muted">${test ? 'Not saved' : `${fmtDate(r.createdAt)} · by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`} · ${escapeHtml(r.scopeLabel || '')} · ${people(r.entrantCount || (r.entrants || []).length)}, ${plural(total, 'ticket')}</span>
+      <span class="gw-muted">${test ? 'Not saved' : `${fmtDate(r.drawnAt || r.createdAt)} · by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`} · ${escapeHtml(r.scopeLabel || '')} · ${r.entries ? `${plural(r.entries.length, 'entry')}, ${(r.entrants || []).length} eligible` : `${people(r.entrantCount || (r.entrants || []).length)}, ${plural(total, 'ticket')}`}</span>
     </div>
     <div class="gw-winners">${cards || '<p class="gw-muted">No winners.</p>'}</div>
     ${short}${actions}${rerolls}`;
@@ -400,26 +626,34 @@ function renderHistory() {
   }
   el.innerHTML = `
     <div class="gw-table-wrap"><table class="gw-table gw-history">
-      <thead><tr><th scope="col">Date</th><th scope="col">Prize</th><th scope="col">Winners</th><th scope="col" class="num">Entered</th><th scope="col">Drawn by</th><th scope="col">Posted</th><th scope="col">Prize given</th></tr></thead>
+      <thead><tr><th scope="col">Date</th><th scope="col">Prize</th><th scope="col">Status</th><th scope="col">Winners</th><th scope="col" class="num">Entered</th><th scope="col">Started by</th><th scope="col">Posted</th><th scope="col">Prize given</th></tr></thead>
       <tbody>${gw.history.map((g) => `
         <tr>
           <td class="num">${fmtDate(g.createdAt)}</td>
           <td><button type="button" class="gw-link" data-open="${escapeHtml(g.id)}">${escapeHtml(g.prize)}</button></td>
-          <td>${escapeHtml((g.winners || []).map((w) => w.username).join(', '))}</td>
-          <td class="num">${g.entrantCount}</td>
+          <td>${statusLabel(g)}</td>
+          <td>${(g.winners || []).length ? escapeHtml(g.winners.map((w) => w.username).join(', ')) : '<span class="gw-muted">—</span>'}</td>
+          <td class="num">${g.status === 'open' || g.status === 'cancelled' || g.entryCount ? g.entryCount : g.entrantCount}</td>
           <td>${escapeHtml(g.drawnBy ? g.drawnBy.username : '?')}${g.source === 'discord' ? ' <span class="gw-tag">/giveaway</span>' : ''}</td>
           <td>${g.channelName ? `#${escapeHtml(g.channelName)}` : '<span class="gw-muted">Not posted</span>'}</td>
-          <td>${g.prizeGiven ? 'Yes' : '<span class="gw-muted">Not yet</span>'}</td>
+          <td>${g.status === 'cancelled' ? '<span class="gw-muted">—</span>' : g.prizeGiven ? 'Yes' : '<span class="gw-muted">Not yet</span>'}</td>
         </tr>`).join('')}</tbody>
     </table></div>`;
   el.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openGiveaway(b.dataset.open)));
 }
 
-async function openGiveaway(id) {
+function statusLabel(g) {
+  if (g.status === 'open') return `<span class="gw-status is-open">Open</span> <span class="gw-muted">until ${fmtDateTime(g.endsAt)}</span>`;
+  if (g.status === 'drawing') return '<span class="gw-status is-open">Drawing</span>';
+  if (g.status === 'cancelled') return '<span class="gw-status">Cancelled</span>';
+  return '<span class="gw-status is-done">Drawn</span>';
+}
+
+async function openGiveaway(id, { scroll = true } = {}) {
   try {
     gw.current = await api(`/api/giveaways/${encodeURIComponent(id)}`);
     renderResult();
-    $('gw-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (scroll) $('gw-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     toast(err.message);
   }
@@ -428,9 +662,17 @@ async function openGiveaway(id) {
 /* ---------- init ---------- */
 async function init() {
   await window.SITE_AUTH_READY;
-  if (!isOfficerOrAdmin()) {
+  if (!window.SITE_AUTH || !window.SITE_AUTH.role) {
     $('gw-loading-view').style.display = 'none';
     $('gate-message').style.display = '';
+    return;
+  }
+  gw.officer = isOfficerOrAdmin();
+  if (!gw.officer) {
+    $('gw-loading-view').style.display = 'none';
+    $('gw-app').style.display = '';
+    loadOpen();
+    setInterval(loadOpen, 30000);
     return;
   }
   try {
@@ -441,6 +683,16 @@ async function init() {
   }
   $('gw-loading-view').style.display = 'none';
   $('gw-app').style.display = '';
+  $('gw-officer').hidden = false;
+  $('gw-sub').textContent = "Reward the people who show up. Choose who can enter, see everyone's odds, and keep a record of every prize.";
+  loadOpen();
+  setInterval(loadOpen, 30000);
+
+  // Default deadline: tomorrow at 21:00 local time.
+  const d = new Date(Date.now() + 864e5);
+  d.setHours(21, 0, 0, 0);
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $('gw-ends').value = local;
 
   const today = new Date();
   const iso = (d) => d.toISOString().slice(0, 10);
@@ -466,6 +718,7 @@ async function init() {
     else if (e.target.id === 'gw-count') syncFormUi();
   });
   $('gw-draw').addEventListener('click', () => draw(false));
+  $('gw-start').addEventListener('click', startOpen);
   $('gw-test').addEventListener('click', () => draw(true));
 
   loadPreview();

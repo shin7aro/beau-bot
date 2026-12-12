@@ -84,9 +84,9 @@ function renderAuthControl() {
         <a class="auth-menu-item" href="builds.html">War Ledger</a>
         <a class="auth-menu-item" href="roster.html">Roster</a>
         <a class="auth-menu-item" href="events.html">Events</a>
+        <a class="auth-menu-item" href="giveaways.html">Giveaways</a>
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item" href="comps.html">Compositions</a>' : ''}
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item" href="attendance.html">Attendance</a>' : ''}
-        ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item" href="giveaways.html">Giveaways</a>' : ''}
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item auth-menu-item-beta" href="vod-review.html">VOD Review <span class="auth-menu-beta-pill">Beta</span></a>' : ''}
         ${role === 'admin' ? '<a class="auth-menu-item" href="history.html">History</a>' : ''}
         ${window.SITE_AUTH.emojiAdmin ? '<a class="auth-menu-item" href="emoji-linking.html">Emoji Linking</a>' : ''}
