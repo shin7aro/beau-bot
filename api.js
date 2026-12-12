@@ -1574,6 +1574,12 @@ async function computeGiveawayEntrants(config) {
   return { entrants, totalTickets, left, scopeLabel };
 }
 
+// The @Dahalo role's id in the channel's server, for giveaway pings.
+function dahaloRoleIdFor(channel) {
+  const role = eventRender.findDahaloRole(channel && channel.guild);
+  return role ? role.id : null;
+}
+
 // A text/announcement channel the bot can post an embed in, or null.
 function giveawayChannel(client, channelId) {
   if (!DISCORD_ID_RE.test(String(channelId || ''))) return null;
@@ -1676,7 +1682,7 @@ router.post('/api/giveaways/open', auth.requireOfficer, async (req, res) => {
 
   let message;
   try {
-    message = await channel.send(giveawayRender.buildOpenMessage(record));
+    message = await channel.send(giveawayRender.buildOpenMessage(record, { pingRoleId: dahaloRoleIdFor(channel) }));
   } catch (err) {
     console.error('Failed to post the giveaway message', err);
     await giveawayStore.update(record.id, (r) => { r.status = 'cancelled'; r.cancelledAt = Date.now(); r.cancelledBy = giveawayUser(req); });
@@ -1825,7 +1831,7 @@ router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
   let saved = record;
   if (channel) {
     try {
-      const message = await channel.send(giveawayRender.buildResultMessage(record));
+      const message = await channel.send(giveawayRender.buildResultMessage(record, { pingRoleId: dahaloRoleIdFor(channel) }));
       const updated = await giveawayStore.update(record.id, (r) => {
         r.channelId = channel.id;
         r.channelName = channel.name;
@@ -1882,7 +1888,7 @@ router.post('/api/giveaways/:id/post', auth.requireOfficer, async (req, res) => 
   if (!record) return res.status(404).json({ error: 'Giveaway not found.' });
   let message;
   try {
-    message = await channel.send(giveawayRender.buildResultMessage(record));
+    message = await channel.send(giveawayRender.buildResultMessage(record, { pingRoleId: dahaloRoleIdFor(channel) }));
   } catch (err) {
     console.error('Failed to post giveaway result to Discord', err);
     return res.status(400).json({ error: "Couldn't post to that channel — check the bot has access to it." });

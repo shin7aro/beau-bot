@@ -1266,7 +1266,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
         console.error('Giveaway: failed to save the draw', err);
       }
 
-      const message = giveawayRender.buildResultMessage(record);
+      const dahaloRole = eventRender.findDahaloRole(interaction.guild);
+      const message = giveawayRender.buildResultMessage(record, { pingRoleId: dahaloRole ? dahaloRole.id : null });
       if (winners.length < winnersCount) {
         message.embeds[0].addFields({
           name: 'Note',

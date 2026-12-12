@@ -14,7 +14,15 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-function buildResultMessage(record) {
+// Every giveaway pings @Dahalo once, on the message that first announces
+// it (pass the role id as `pingRoleId`): the start of an open giveaway, or
+// the result of an instant draw. Follow-ups (the automatic winner reply,
+// rerolls, entry-count edits) only ping the winners.
+function pingPrefix(pingRoleId) {
+  return pingRoleId ? `📢 <@&${pingRoleId}> ` : '';
+}
+
+function buildResultMessage(record, { pingRoleId = null } = {}) {
   const winners = record.winners || [];
   const mentions = winners.map((w) => `<@${w.id}>`);
   const embed = new EmbedBuilder()
@@ -32,10 +40,11 @@ function buildResultMessage(record) {
     )
     .setFooter({ text: `Drawn by ${record.drawnBy ? record.drawnBy.username : 'an officer'}` })
     .setTimestamp(new Date(record.createdAt || Date.now()));
+  const text = `${pingPrefix(pingRoleId)}${mentions.length ? `Congratulations ${mentions.join(', ')}!` : ''}`.trim();
   return {
-    content: mentions.length ? `Congratulations ${mentions.join(', ')}!` : undefined,
+    content: text || undefined,
     embeds: [embed],
-    allowedMentions: { users: winners.map((w) => w.id), parse: [] },
+    allowedMentions: { users: winners.map((w) => w.id), roles: pingRoleId ? [pingRoleId] : [], parse: [] },
   };
 }
 
@@ -62,7 +71,7 @@ function exclusionsLine(exclude = {}) {
 // The message for an open giveaway ("signup" pool): an Enter button while
 // it's open; after the deadline the button is disabled and the embed shows
 // the result (or that it was cancelled).
-function buildOpenMessage(record) {
+function buildOpenMessage(record, { pingRoleId = null } = {}) {
   const status = record.status || 'drawn';
   const ends = Math.floor((record.endsAt || Date.now()) / 1000);
   const entries = (record.entries || []).length;
@@ -103,7 +112,10 @@ function buildOpenMessage(record) {
   if (SITE_URL) {
     row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open on the site').setURL(`${SITE_URL}/giveaways.html`));
   }
-  return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
+  const message = { embeds: [embed], components: [row], allowedMentions: { parse: [], roles: pingRoleId ? [pingRoleId] : [] } };
+  // Only the first post carries the ping; later edits leave the text as is.
+  if (pingRoleId) message.content = `${pingPrefix(pingRoleId)}New giveaway: **${String(record.prize).slice(0, 200)}**`;
+  return message;
 }
 
 module.exports = { buildResultMessage, buildRerollMessage, buildOpenMessage, exclusionsLine };
