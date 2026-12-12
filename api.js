@@ -31,6 +31,8 @@ const vodStore = require('./vod-store');
 const vodWs = require('./vod-ws');
 const announcementsStore = require('./announcements-store');
 const announcementRender = require('./announcement-render');
+const giveawayStore = require('./giveaway-store');
+const giveawayRender = require('./giveaway-render');
 
 const router = express.Router();
 
@@ -1420,6 +1422,371 @@ router.get('/api/attendance-leaderboard', auth.requireOfficer, async (req, res) 
     console.error(err);
     res.status(500).json({ error: 'Failed to load the attendance leaderboard.' });
   }
+});
+
+// ── GIVEAWAYS (officer page) ───────────────────────────────────────────
+// Officers/admins only, every route. The entrant list is always worked out
+// here from the settings — never taken from the browser — so the odds the
+// page shows are exactly the ones the draw uses.
+
+const GIVEAWAY_MAX_WINNERS = 20;
+const GIVEAWAY_PRIZE_MAX = 120;
+const GIVEAWAY_REASON_MAX = 200;
+const GIVEAWAY_RECENT_WINNER_DAYS = 30;
+const GIVEAWAY_ID_RE = /^[0-9a-f-]{36}$/;
+const DISCORD_ID_RE = /^\d{5,25}$/;
+const OFFICER_TIERS = new Set(['gm', 'right_hand', 'officer']);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// "YYYY-MM-DD" → ms at the start of that UTC day, or null.
+function parseDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function fmtDay(ms) {
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+// Validates the "who can enter" settings from the page. Returns
+// { config } with clean values, or { error } with a message for the officer.
+function cleanGiveawayConfig(body) {
+  const pool = (body && body.pool) || {};
+  const exclude = (body && body.exclude) || {};
+  const config = {
+    tickets: body && body.tickets === 'per_op' ? 'per_op' : 'equal',
+    exclude: {
+      officers: exclude.officers === true,
+      recentWinners: exclude.recentWinners === true,
+      inactive: exclude.inactive !== false,
+    },
+  };
+  if (pool.mode === 'event') {
+    if (!pool.eventId || typeof pool.eventId !== 'string') return { error: 'Pick an event.' };
+    config.pool = { mode: 'event', eventId: pool.eventId };
+  } else if (pool.mode === 'attendance') {
+    const minOps = Math.floor(Number(pool.minOps));
+    if (!Number.isFinite(minOps) || minOps < 1 || minOps > 1000) return { error: 'Minimum ops must be a whole number from 1 to 1000.' };
+    const window = ['7d', '30d', 'month', 'custom', 'all'].includes(pool.window) ? pool.window : '30d';
+    const now = Date.now();
+    let from = 0;
+    let to = now;
+    if (window === '7d') from = now - 7 * DAY_MS;
+    else if (window === '30d') from = now - 30 * DAY_MS;
+    else if (window === 'month') { const d = new Date(now); from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }
+    else if (window === 'custom') {
+      from = parseDay(pool.from);
+      const toDay = parseDay(pool.to);
+      if (from == null || toDay == null) return { error: 'Pick a start and end date.' };
+      to = toDay + DAY_MS - 1; // the end date counts in full
+      if (to < from) return { error: 'The end date is before the start date.' };
+    }
+    config.pool = { mode: 'attendance', window, from, to, minOps };
+  } else if (pool.mode === 'manual') {
+    const ids = Array.isArray(pool.userIds) ? [...new Set(pool.userIds.map(String).filter((id) => DISCORD_ID_RE.test(id)))] : [];
+    if (!ids.length) return { error: 'Pick at least one person.' };
+    if (ids.length > 500) return { error: 'Too many people picked.' };
+    config.pool = { mode: 'manual', userIds: ids };
+    config.tickets = 'equal'; // no attendance window to weigh by
+  } else {
+    return { error: 'Choose who can enter.' };
+  }
+  return { config };
+}
+
+// Works out who's in for a set of (clean) settings: only people who still
+// hold the Dahalo role can win, minus whatever the "leave out" options
+// remove. Returns { entrants, totalTickets, left, scopeLabel } or { error }.
+async function computeGiveawayEntrants(config) {
+  const [members, positions, events] = await Promise.all([
+    fetchDahaloMembersRaw(),
+    rosterStore.loadPositions(),
+    eventsStore.loadEvents(),
+  ]);
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const ops = new Map(); // userId -> ops counted for this giveaway
+  let scopeLabel = '';
+
+  const attendedBy = (event) => {
+    const noShows = new Set(event.noShows || []);
+    return eventsStore.getSignedUpUserIds(event).filter((id) => !noShows.has(id));
+  };
+
+  if (config.pool.mode === 'event') {
+    const event = events[config.pool.eventId];
+    if (!event) return { error: 'That event no longer exists.' };
+    if (!event.closed || event.cancelled) return { error: 'Pick a closed event — no-shows are only known once an event is closed.' };
+    for (const id of attendedBy(event)) ops.set(id, 1);
+    scopeLabel = `Attended "${event.title}"`;
+  } else if (config.pool.mode === 'attendance') {
+    const { from, to, minOps, window } = config.pool;
+    for (const event of Object.values(events)) {
+      if (!event.closed || event.cancelled) continue;
+      const at = event.createdAt || 0; // same clock as the attendance page
+      if (at < from || at > to) continue;
+      for (const id of attendedBy(event)) ops.set(id, (ops.get(id) || 0) + 1);
+    }
+    for (const [id, n] of ops) if (n < minOps) ops.delete(id);
+    const range = window === '7d' ? 'in the last 7 days'
+      : window === '30d' ? 'in the last 30 days'
+      : window === 'month' ? 'this month'
+      : window === 'all' ? 'all-time'
+      : `from ${fmtDay(from)} to ${fmtDay(to)}`;
+    scopeLabel = `${minOps}+ ${minOps === 1 ? 'op' : 'ops'} attended ${range}`;
+  } else {
+    // Hand-picked: show each person's all-time attendance for context.
+    for (const id of config.pool.userIds) ops.set(id, 0);
+    for (const event of Object.values(events)) {
+      if (!event.closed || event.cancelled) continue;
+      for (const id of attendedBy(event)) if (ops.has(id)) ops.set(id, ops.get(id) + 1);
+    }
+    scopeLabel = 'Picked by hand';
+  }
+
+  const recent = config.exclude.recentWinners
+    ? await giveawayStore.recentWinnerIds(Date.now() - GIVEAWAY_RECENT_WINNER_DAYS * DAY_MS)
+    : new Set();
+  const left = { notInGuild: 0, officers: 0, inactive: 0, recentWinners: 0 };
+  const entrants = [];
+  for (const [id, count] of ops) {
+    const member = byId.get(id);
+    if (!member) { left.notInGuild += 1; continue; }
+    const entry = rosterStore.getEntry(positions, id);
+    if (config.exclude.officers && OFFICER_TIERS.has(entry.tier)) { left.officers += 1; continue; }
+    if (config.exclude.inactive && entry.inactive) { left.inactive += 1; continue; }
+    if (recent.has(id)) { left.recentWinners += 1; continue; }
+    entrants.push({
+      id,
+      username: member.username,
+      avatar: member.avatar || null,
+      tier: entry.tier,
+      ops: count,
+      tickets: config.tickets === 'per_op' ? Math.max(1, count) : 1,
+    });
+  }
+  entrants.sort((a, b) => b.tickets - a.tickets || b.ops - a.ops || a.username.localeCompare(b.username));
+  const totalTickets = entrants.reduce((sum, e) => sum + e.tickets, 0);
+  return { entrants, totalTickets, left, scopeLabel };
+}
+
+// A text/announcement channel the bot can post an embed in, or null.
+function giveawayChannel(client, channelId) {
+  if (!DISCORD_ID_RE.test(String(channelId || ''))) return null;
+  const guild = client.guilds.cache.get(process.env.GUILD_ID);
+  const channel = guild && guild.channels.cache.get(String(channelId));
+  if (!channel || (channel.type !== 0 && channel.type !== 5)) return null;
+  const me = guild.members.me;
+  const perms = me ? channel.permissionsFor(me) : null;
+  if (perms && !perms.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) return null;
+  return channel;
+}
+
+const giveawayUser = (req) => ({ id: req.user.id, username: req.user.username });
+
+router.get('/api/giveaways/options', auth.requireOfficer, async (req, res) => {
+  try {
+    const client = discordClient && discordClient.isReady && discordClient.isReady() ? discordClient : null;
+    const guild = client ? client.guilds.cache.get(process.env.GUILD_ID) : null;
+    const me = guild ? guild.members.me : null;
+    const channels = guild
+      ? [...guild.channels.cache.values()]
+        .filter((c) => c.type === 0 || c.type === 5)
+        .filter((c) => { const p = me ? c.permissionsFor(me) : null; return p ? p.has(['ViewChannel', 'SendMessages', 'EmbedLinks']) : true; })
+        .sort((a, b) => ((a.parent ? a.parent.rawPosition : -1) - (b.parent ? b.parent.rawPosition : -1)) || (a.rawPosition - b.rawPosition))
+        .map((c) => ({ id: c.id, name: c.name, category: c.parent ? c.parent.name : null }))
+      : [];
+    const [events, members, positions] = await Promise.all([
+      eventsStore.loadEvents(),
+      fetchDahaloMembers(),
+      rosterStore.loadPositions(),
+    ]);
+    const closedEvents = Object.values(events)
+      .filter((e) => e.closed && !e.cancelled)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, 150)
+      .map((e) => ({ id: e.id, title: e.title, type: e.type, createdAt: e.createdAt || null, startsAt: e.startsAt || null }));
+    res.json({
+      botReady: Boolean(guild),
+      channels,
+      events: closedEvents,
+      members: members.map((m) => ({ id: m.id, username: m.username, tier: rosterStore.getEntry(positions, m.id).tier })),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load giveaway options.' });
+  }
+});
+
+router.post('/api/giveaways/preview', auth.requireOfficer, async (req, res) => {
+  const { config, error } = cleanGiveawayConfig(req.body);
+  if (error) return res.status(400).json({ error });
+  const result = await computeGiveawayEntrants(config);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json(result);
+});
+
+router.get('/api/giveaways', auth.requireOfficer, async (req, res) => {
+  res.json(await giveawayStore.list());
+});
+
+router.get('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const record = await giveawayStore.get(req.params.id);
+  if (!record) return res.status(404).json({ error: 'Giveaway not found.' });
+  res.json(record);
+});
+
+// Draws winners. `test: true` draws from the same entrants but saves
+// nothing, posts nothing and pings no one — for trying the page out.
+router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
+  const body = req.body || {};
+  const test = body.test === true;
+  const prize = String(body.prize || '').trim();
+  if (!prize) return res.status(400).json({ error: 'Name the prize.' });
+  if (prize.length > GIVEAWAY_PRIZE_MAX) return res.status(400).json({ error: `Keep the prize under ${GIVEAWAY_PRIZE_MAX} characters.` });
+  const count = Math.floor(Number(body.winners));
+  if (!Number.isFinite(count) || count < 1 || count > GIVEAWAY_MAX_WINNERS) {
+    return res.status(400).json({ error: `Number of winners must be 1 to ${GIVEAWAY_MAX_WINNERS}.` });
+  }
+  const { config, error } = cleanGiveawayConfig(body);
+  if (error) return res.status(400).json({ error });
+
+  // Check the channel before drawing, so a bad pick doesn't leave a saved
+  // draw that never got announced.
+  let channel = null;
+  if (!test && body.channelId) {
+    const client = requireDiscordClient(res);
+    if (!client) return;
+    channel = giveawayChannel(client, body.channelId);
+    if (!channel) return res.status(400).json({ error: "The bot can't post in that channel — pick another." });
+  }
+
+  const pool = await computeGiveawayEntrants(config);
+  if (pool.error) return res.status(400).json({ error: pool.error });
+  if (!pool.entrants.length) return res.status(400).json({ error: 'Nobody can enter with these settings.' });
+
+  const picked = giveawayStore.drawWeighted(pool.entrants, count);
+  const winners = picked.map((w) => ({ id: w.id, username: w.username, tickets: w.tickets }));
+
+  if (test) {
+    return res.json({
+      test: true,
+      prize,
+      winners,
+      winnersRequested: count,
+      entrantCount: pool.entrants.length,
+      totalTickets: pool.totalTickets,
+      scopeLabel: pool.scopeLabel,
+    });
+  }
+
+  const record = await giveawayStore.create({
+    source: 'site',
+    prize,
+    winnersRequested: count,
+    config,
+    scopeLabel: pool.scopeLabel,
+    entrants: pool.entrants.map(({ avatar, ...e }) => e),
+    totalTickets: pool.totalTickets,
+    left: pool.left,
+    winners,
+    drawnBy: giveawayUser(req),
+  });
+  activityStore.log(
+    req.user,
+    'giveaway.draw',
+    `Drew ${winners.length} winner${winners.length === 1 ? '' : 's'} for "${prize}" (${pool.scopeLabel}, ${pool.entrants.length} entered)`
+  );
+
+  let postError = null;
+  let saved = record;
+  if (channel) {
+    try {
+      const message = await channel.send(giveawayRender.buildResultMessage(record));
+      const updated = await giveawayStore.update(record.id, (r) => {
+        r.channelId = channel.id;
+        r.channelName = channel.name;
+        r.messageId = message.id;
+        r.postedAt = Date.now();
+      });
+      if (updated) saved = updated.record;
+    } catch (err) {
+      console.error('Failed to post giveaway result to Discord', err);
+      postError = "The draw is saved, but posting to Discord failed — use \"Post winners to Discord\" to try again.";
+    }
+  }
+  res.status(201).json({ ...saved, postError });
+});
+
+router.post('/api/giveaways/:id/reroll', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const winnerId = String((req.body && req.body.winnerId) || '');
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, GIVEAWAY_REASON_MAX);
+  const out = await giveawayStore.reroll(req.params.id, winnerId, { by: giveawayUser(req), reason });
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'not_a_winner') return res.status(400).json({ error: "That person isn't a current winner of this giveaway." });
+  if (out.error === 'no_one_left') return res.status(400).json({ error: "There's nobody left to draw — every entrant has already won this one." });
+
+  const record = out.record;
+  const lastReroll = record.rerolls[record.rerolls.length - 1];
+  activityStore.log(
+    req.user,
+    'giveaway.reroll',
+    `Rerolled "${record.prize}": ${out.replaced.username} → ${out.replacement.username}${reason ? ` (${reason})` : ''}`
+  );
+
+  let postError = null;
+  if (record.channelId && discordClient && discordClient.isReady && discordClient.isReady()) {
+    const channel = giveawayChannel(discordClient, record.channelId);
+    try {
+      if (!channel) throw new Error('channel unavailable');
+      await channel.send(giveawayRender.buildRerollMessage(record, lastReroll));
+    } catch (err) {
+      console.error('Failed to post giveaway reroll to Discord', err);
+      postError = "The reroll is saved, but the Discord announcement failed.";
+    }
+  }
+  res.json({ ...record, postError });
+});
+
+router.post('/api/giveaways/:id/post', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const client = requireDiscordClient(res);
+  if (!client) return;
+  const channel = giveawayChannel(client, req.body && req.body.channelId);
+  if (!channel) return res.status(400).json({ error: "The bot can't post in that channel — pick another." });
+  const record = await giveawayStore.get(req.params.id);
+  if (!record) return res.status(404).json({ error: 'Giveaway not found.' });
+  let message;
+  try {
+    message = await channel.send(giveawayRender.buildResultMessage(record));
+  } catch (err) {
+    console.error('Failed to post giveaway result to Discord', err);
+    return res.status(400).json({ error: "Couldn't post to that channel — check the bot has access to it." });
+  }
+  const updated = await giveawayStore.update(record.id, (r) => {
+    r.channelId = channel.id;
+    r.channelName = channel.name;
+    r.messageId = message.id;
+    r.postedAt = Date.now();
+  });
+  activityStore.log(req.user, 'giveaway.post', `Posted the "${record.prize}" giveaway winners in #${channel.name}`);
+  res.json(updated ? updated.record : record);
+});
+
+router.patch('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  if (typeof (req.body && req.body.prizeGiven) !== 'boolean') return res.status(400).json({ error: 'Nothing to change.' });
+  const given = req.body.prizeGiven;
+  const out = await giveawayStore.update(req.params.id, (r) => {
+    r.prizeGiven = given;
+    r.prizeGivenAt = given ? Date.now() : null;
+    r.prizeGivenBy = given ? giveawayUser(req) : null;
+  });
+  if (!out) return res.status(404).json({ error: 'Giveaway not found.' });
+  activityStore.log(req.user, 'giveaway.prize', `Marked the "${out.record.prize}" prize as ${given ? 'handed out' : 'not handed out'}`);
+  res.json(giveawayStore.summarize(out.record));
 });
 
 // ── LOOT MANAGER ────────────────────────────────────────────────────────

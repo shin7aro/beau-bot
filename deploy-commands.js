@@ -150,7 +150,7 @@ const commands = [
     .addSubcommand((sub) => sub.setName('list').setDescription('List all saved compositions')),
   new SlashCommandBuilder()
     .setName('giveaway')
-    .setDescription("Draw winners from an event's attendees")
+    .setDescription("Officers: draw winners from an event's attendees")
     .addStringOption((opt) =>
       opt.setName('event_id').setDescription('The event ID shown in the embed footer').setRequired(true)
     )

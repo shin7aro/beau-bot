@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>(function(){try{var t=localStorage.getItem('rod-theme');if(t==='new'||t==='xmas')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Giveaways — Rise of Dahalo</title>
+<meta name="description" content="Officer giveaways for Rise of Dahalo — draw winners from the people who show up.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/builds.css">
+<link rel="stylesheet" href="css/events.css">
+<link rel="stylesheet" href="css/giveaways.css">
+<link rel="stylesheet" href="css/theme-gilded.css">
+<link rel="stylesheet" href="css/theme-xmas.css">
+<link rel="stylesheet" href="css/overhaul.css">
+</head>
+<body class="ovh">
+
+<!-- HEADER -->
+<header class="site-header">
+  <a href="index.html" class="brand">
+    <div class="guild-mark">
+      <svg viewBox="0 0 24 24"><path d="M12 2L4 6v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V6l-8-4z"/><path d="M12 7v9M9 10l3-3 3 3" stroke="#0d0d0f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    </div>
+    <div class="header-text">
+      <h1>RISE OF DAHALO</h1>
+      <span class="eyebrow">Giveaways</span>
+    </div>
+  </a>
+  <nav class="site-nav">
+    <a href="index.html">Home</a>
+    <a href="builds.html">Builds</a>
+    <a href="roster.html">Roster</a>
+    <a href="events.html" class="logged-in-only" id="events-nav-link">Events</a>
+    <a href="loot.html" class="logged-in-only" id="loot-nav-link">Loot Manager</a>
+    <a href="comps.html" class="officer-only" id="comps-nav-link">Compositions</a>
+    <a href="giveaways.html" class="officer-only active" id="giveaways-nav-link">Giveaways</a>
+  </nav>
+  <div class="header-actions">
+    <div id="auth-control"></div>
+  </div>
+</header>
+
+<!-- GATE: shown until we know the visitor is an officer/admin -->
+<div class="wrap section" id="gate-message" style="display:none">
+  <div class="section-head">
+    <h2 class="section-title">This page is for officers</h2>
+    <p class="section-sub">Giveaways are run by officers. If you won something, the bot pings you in Discord. Officers: log in with a Discord account that holds the Officer or Admin role.</p>
+  </div>
+  <a class="cta-primary" href="/auth/login?returnTo=/giveaways.html" style="display:inline-flex">Log in with Discord</a>
+</div>
+
+<!-- LOADING STATE -->
+<div class="wrap section" id="gw-loading-view">
+  <div class="loading-state">
+    <div class="spinner spinner-lg"></div>
+    <span>Loading giveaways…</span>
+  </div>
+</div>
+
+<!-- MAIN (hidden until authorized) -->
+<main id="gw-app" style="display:none">
+  <div class="ovh-head">
+    <div class="ovh-eyebrow">Officers only</div>
+    <h1 class="ovh-title">Giveaways</h1>
+    <p class="ovh-sub">Reward the people who show up. Choose who can enter, see everyone's odds before you draw, and keep a record of every prize.</p>
+  </div>
+
+  <div class="gw-wrap">
+    <section class="gw-panel gw-result" id="gw-result" hidden aria-live="polite"></section>
+
+    <div class="gw-layout">
+      <form class="gw-panel gw-form" id="gw-form" autocomplete="off" novalidate>
+        <h2 class="gw-h2">New giveaway</h2>
+
+        <div class="gw-field">
+          <label for="gw-prize">Prize</label>
+          <input id="gw-prize" type="text" maxlength="120" placeholder="e.g. 2M silver" required>
+        </div>
+
+        <div class="gw-field">
+          <label for="gw-count">Number of winners</label>
+          <input id="gw-count" type="number" min="1" max="20" value="1" class="gw-input-narrow">
+        </div>
+
+        <fieldset class="gw-fieldset">
+          <legend>Who can enter</legend>
+          <label class="gw-choice"><input type="radio" name="gw-pool" value="event"><span><strong>Everyone who attended one event</strong><small>Pick a closed event. No-shows are left out.</small></span></label>
+          <label class="gw-choice"><input type="radio" name="gw-pool" value="attendance" checked><span><strong>Everyone who attended enough ops</strong><small>Counts closed ops in a time window.</small></span></label>
+          <label class="gw-choice"><input type="radio" name="gw-pool" value="manual"><span><strong>People you pick</strong><small>Choose names from the roster.</small></span></label>
+        </fieldset>
+
+        <div class="gw-sub" data-pool="event" hidden>
+          <div class="gw-field">
+            <label for="gw-event">Event</label>
+            <select id="gw-event"></select>
+          </div>
+        </div>
+
+        <div class="gw-sub" data-pool="attendance">
+          <div class="gw-row">
+            <div class="gw-field">
+              <label for="gw-window">Time window</label>
+              <select id="gw-window">
+                <option value="7d">Last 7 days</option>
+                <option value="30d" selected>Last 30 days</option>
+                <option value="month">This month</option>
+                <option value="all">All-time</option>
+                <option value="custom">Custom dates</option>
+              </select>
+            </div>
+            <div class="gw-field">
+              <label for="gw-min">At least this many ops</label>
+              <input id="gw-min" type="number" min="1" max="1000" value="3">
+            </div>
+          </div>
+          <div class="gw-row" id="gw-custom-dates" hidden>
+            <div class="gw-field"><label for="gw-from">From</label><input id="gw-from" type="date"></div>
+            <div class="gw-field"><label for="gw-to">To</label><input id="gw-to" type="date"></div>
+          </div>
+        </div>
+
+        <div class="gw-sub" data-pool="manual" hidden>
+          <div class="gw-field">
+            <label for="gw-member-search">Find people</label>
+            <input id="gw-member-search" type="search" placeholder="Search the roster…">
+          </div>
+          <div class="gw-member-list" id="gw-member-list" role="group" aria-label="Roster"></div>
+          <div class="gw-muted" id="gw-member-count">Nobody picked yet</div>
+        </div>
+
+        <fieldset class="gw-fieldset" id="gw-tickets-fieldset">
+          <legend>Tickets</legend>
+          <label class="gw-choice"><input type="radio" name="gw-tickets" value="equal"><span><strong>One ticket each</strong><small>Everyone has the same chance.</small></span></label>
+          <label class="gw-choice"><input type="radio" name="gw-tickets" value="per_op" checked><span><strong>One ticket per op attended</strong><small>People who show up more get better odds.</small></span></label>
+        </fieldset>
+
+        <fieldset class="gw-fieldset gw-checks">
+          <legend>Leave out</legend>
+          <label class="gw-check"><input type="checkbox" id="gw-ex-officers" checked><span>Officers and the GM</span></label>
+          <label class="gw-check"><input type="checkbox" id="gw-ex-recent" checked><span>Anyone who won in the last 30 days</span></label>
+          <label class="gw-check"><input type="checkbox" id="gw-ex-inactive" checked><span>Members marked inactive on the roster</span></label>
+        </fieldset>
+
+        <div class="gw-post">
+          <label class="gw-check"><input type="checkbox" id="gw-post" checked><span>Post the winners in Discord<small>The bot posts the result and pings the winners.</small></span></label>
+          <select id="gw-channel" aria-label="Discord channel"></select>
+        </div>
+      </form>
+
+      <section class="gw-panel gw-preview" aria-labelledby="gw-preview-title">
+        <div class="gw-preview-head">
+          <h2 class="gw-h2" id="gw-preview-title">Who's in</h2>
+          <span class="gw-muted" id="gw-totals"></span>
+        </div>
+        <p class="gw-muted" id="gw-left-note"></p>
+        <div class="gw-table-wrap">
+          <table class="gw-table">
+            <thead><tr><th scope="col">Name</th><th scope="col" class="num">Ops</th><th scope="col" class="num">Tickets</th><th scope="col">Share of tickets</th></tr></thead>
+            <tbody id="gw-entrants"></tbody>
+          </table>
+        </div>
+        <div class="gw-draw-row">
+          <button type="button" class="gw-btn-primary" id="gw-draw">Draw winners</button>
+          <button type="button" class="btn" id="gw-test">Test draw</button>
+          <span class="gw-muted gw-draw-note">The server draws with a secure random pick and saves each draw with everyone who entered. A test draw saves nothing and pings no one.</span>
+        </div>
+      </section>
+    </div>
+
+    <section class="gw-panel" aria-labelledby="gw-history-title">
+      <h2 class="gw-h2" id="gw-history-title">Past giveaways</h2>
+      <div id="gw-history"></div>
+    </section>
+  </div>
+</main>
+
+
+<script src="js/theme.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/giveaways.js"></script>
+<script src="js/site.js"></script>
+<script src="js/christmas.js"></script>
+</body>
+</html>

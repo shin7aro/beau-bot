@@ -44,6 +44,8 @@ const eventRender = require('./event-render');
 const { askAI, isOnCooldown, markAsked } = require('./ai-assistant');
 const storage = require('./storage');
 const activityStore = require('./activity-store');
+const giveawayStore = require('./giveaway-store');
+const giveawayRender = require('./giveaway-render');
 const buildsStore = require('./builds-store');
 const itemMap = require('./item-map');
 const spellMap = require('./spell-map');
@@ -1176,10 +1178,23 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
 
     // ----- /giveaway: draw winners from an event's attendees -----
+    // Officers/admins only (same role check as /loot delete). Uses the same
+    // fair, secure draw as the website's Giveaways page, and every draw is
+    // saved there so officers can see who entered and who won.
     if (interaction.isChatInputCommand() && interaction.commandName === 'giveaway') {
+      const memberRoles = interaction.member?.roles?.cache;
+      const isOfficerOrAdmin =
+        memberRoles &&
+        ((process.env.OFFICER_ROLE_ID && memberRoles.has(process.env.OFFICER_ROLE_ID)) ||
+          (process.env.ADMIN_ROLE_ID && memberRoles.has(process.env.ADMIN_ROLE_ID)));
+      if (!isOfficerOrAdmin) {
+        await interaction.reply({ content: 'Only officers can run giveaways.', ephemeral: true });
+        return;
+      }
+
       const eventId = interaction.options.getString('event_id');
-      const prize = interaction.options.getString('prize');
-      const winnersCount = interaction.options.getInteger('winners') || 1;
+      const prize = interaction.options.getString('prize').trim().slice(0, 120);
+      const winnersCount = Math.min(Math.max(interaction.options.getInteger('winners') || 1, 1), 20);
 
       const event = events[eventId];
       if (!event) {
@@ -1208,36 +1223,67 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
       }
 
-      const shuffled = [...attendees].sort(() => Math.random() - 0.5);
-      const drawCount = Math.min(winnersCount, shuffled.length);
-      const winners = shuffled.slice(0, drawCount);
+      await interaction.deferReply();
 
-      const embed = new EmbedBuilder()
-        .setColor(0xf1c40f)
-        .setTitle('🎉 Giveaway!')
-        .addFields(
-          { name: 'Prize', value: prize },
-          { name: 'From event', value: event.title },
-          {
-            name: drawCount === 1 ? 'Winner' : 'Winners',
-            value: winners.map((id) => `<@${id}>`).join('\n'),
-          },
-          { name: 'Eligible attendees', value: String(attendees.length), inline: true }
+      // Names for the saved record; anyone Discord can't resolve keeps their ID.
+      // One REST lookup per attendee (cached ones are free) — the bot has no
+      // GuildMembers intent, so a bulk gateway fetch isn't available.
+      const names = new Map();
+      await Promise.all(
+        attendees.map((id) =>
+          interaction.guild.members
+            .fetch(id)
+            .then((m) => names.set(id, m.displayName || m.user.username))
+            .catch(() => {})
         )
-        .setFooter({ text: `Drawn by ${interaction.user.username}` });
+      );
+      const entrants = attendees.map((id) => ({ id, username: names.get(id) || id, ops: 1, tickets: 1 }));
+      const winners = giveawayStore
+        .drawWeighted(entrants, winnersCount)
+        .map((w) => ({ id: w.id, username: w.username, tickets: w.tickets }));
 
-      if (drawCount < winnersCount) {
-        embed.addFields({
+      const drawnBy = { id: interaction.user.id, username: interaction.member?.displayName || interaction.user.username };
+      let record = {
+        source: 'discord',
+        prize,
+        winnersRequested: winnersCount,
+        config: { pool: { mode: 'event', eventId }, tickets: 'equal', exclude: {} },
+        scopeLabel: `Attended "${event.title}"`,
+        entrants,
+        totalTickets: entrants.length,
+        winners,
+        drawnBy,
+        createdAt: Date.now(),
+      };
+      try {
+        record = await giveawayStore.create(record);
+      } catch (err) {
+        console.error('Giveaway: failed to save the draw', err);
+      }
+
+      const message = giveawayRender.buildResultMessage(record);
+      if (winners.length < winnersCount) {
+        message.embeds[0].addFields({
           name: 'Note',
           value: `Only ${attendees.length} attendee${attendees.length === 1 ? '' : 's'} available, so fewer winners were drawn than requested.`,
         });
       }
+      const reply = await interaction.editReply(message);
 
-      await interaction.reply({ embeds: [embed] });
+      if (record.id) {
+        giveawayStore
+          .update(record.id, (r) => {
+            r.channelId = interaction.channelId;
+            r.channelName = interaction.channel?.name || null;
+            r.messageId = reply?.id || null;
+            r.postedAt = Date.now();
+          })
+          .catch((err) => console.error('Giveaway: failed to note where it was posted', err));
+      }
       activityStore.log(
         logUser(interaction.user),
         'giveaway.draw',
-        `Drew ${drawCount} winner${drawCount === 1 ? '' : 's'} for "${prize}" from event "${event.title}"`
+        `Drew ${winners.length} winner${winners.length === 1 ? '' : 's'} for "${prize}" from event "${event.title}"`
       );
       return;
     }
