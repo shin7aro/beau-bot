@@ -246,6 +246,23 @@ body.ovh .ovh-role-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-
 body.ovh .ovh-role-legend b { font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--ink); }
 body.ovh .ovh-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
 
+/* Equal-height cards: every row of the grid is as tall as the tallest
+   card, each card fills its cell, and the variable parts are held to a
+   fixed size so that height stays small — info lines stay on one line
+   (long text ends in …; the full text is on the event page), the role
+   legend always reserves two lines, and the bars sit at the bottom so
+   they line up across cards. Also applies to Compositions' cards, which
+   share .event-card-grid. */
+body.ovh .event-card-grid { align-items: stretch; grid-auto-rows: 1fr; }
+body.ovh .event-card-meta > *,
+body.ovh .event-card-meta .event-card-time > * {
+  display: block; min-width: 0; max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body.ovh .event-card .ovh-role-fill { margin-top: auto; }
+body.ovh .event-card .ovh-role-legend { min-height: 2.9em; line-height: 1.45; align-content: flex-start; }
+body.ovh .event-card-progress-wrap { margin-top: 0; }
+
 /* "Next up" panel on the Events list */
 body.ovh .ovh-next-up-wrap { padding-top: 8px; padding-bottom: 4px; flex-shrink: 0; }
 body.ovh .ovh-next-up {
