@@ -20,8 +20,9 @@
 <link rel="stylesheet" href="css/profile.css">
 <link rel="stylesheet" href="css/theme-gilded.css">
 <link rel="stylesheet" href="css/theme-xmas.css">
+<link rel="stylesheet" href="css/overhaul.css">
 </head>
-<body class="app-shell">
+<body class="app-shell ovh">
 
 <!-- HEADER -->
 <header class="site-header">
@@ -65,7 +66,13 @@
 </div>
 
 <!-- LIST VIEW -->
-<div class="app-main" id="events-list-view" style="display:none">
+<div class="app-main ovh-scroll" id="events-list-view" style="display:none">
+  <div class="ovh-head">
+    <div class="ovh-eyebrow">Guild events</div>
+    <h1 class="ovh-title">Events</h1>
+    <p class="ovh-sub">Sign up here or in Discord — slots stay in sync both ways.</p>
+  </div>
+  <div class="ovh-next-up-wrap" id="ovh-next-up-wrap" hidden></div>
 
   <div class="controls">
     <div class="search-wrap">

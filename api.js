@@ -640,9 +640,24 @@ async function resolveUserInfo(ids) {
   return Object.fromEntries(entries);
 }
 
+// Per-role filled/total counts, in CATEGORY_ORDER — powers the role fill
+// bars on the events list's cards and its "Next up" panel. Additive only:
+// signedCount/totalSlots below are unchanged.
+function roleFillFor(rows) {
+  const byCat = new Map();
+  for (const r of rows) {
+    if (!byCat.has(r.category)) byCat.set(r.category, { category: r.category, filled: 0, total: 0 });
+    const c = byCat.get(r.category);
+    c.total += 1;
+    if (r.signedUserId) c.filled += 1;
+  }
+  return eventsStore.CATEGORY_ORDER.filter((cat) => byCat.has(cat)).map((cat) => byCat.get(cat));
+}
+
 function summarizeEvent(event) {
   const rows = comps.expandAllCategoryRows(event.categories, eventsStore.CATEGORY_ORDER);
   return {
+    roleFill: roleFillFor(rows),
     id: event.id,
     title: event.title,
     type: event.type,

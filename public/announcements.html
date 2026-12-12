@@ -16,8 +16,9 @@
 <link rel="stylesheet" href="css/announcements.css">
 <link rel="stylesheet" href="css/theme-gilded.css">
 <link rel="stylesheet" href="css/theme-xmas.css">
+<link rel="stylesheet" href="css/overhaul.css">
 </head>
-<body class="app-shell">
+<body class="app-shell ovh">
 
 <!-- HEADER -->
 <header class="site-header">
@@ -61,7 +62,12 @@
 </div>
 
 <!-- LIST VIEW (hidden until authorized) -->
-<div class="app-main" id="ann-app" style="display:none">
+<div class="app-main ovh-scroll" id="ann-app" style="display:none">
+  <div class="ovh-head">
+    <div class="ovh-eyebrow">Discord</div>
+    <h1 class="ovh-title">Announcements</h1>
+    <p class="ovh-sub">Post to any channel as Beau.</p>
+  </div>
   <div class="controls">
     <span class="count-label" id="ann-count-label">0 announcements</span>
     <button class="comp-add-btn" id="new-announcement-btn"><span class="btn-label">+ New announcement</span></button>

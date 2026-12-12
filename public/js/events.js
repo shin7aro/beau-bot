@@ -148,6 +148,7 @@ function renderList() {
         ${e.mass ? `<span>📍 ${escapeHtml(e.mass)}</span>` : ''}
         <span>Organized by ${escapeHtml(e.organizerTag)}</span>
       </div>
+      ${roleFillBarsHtml(e.roleFill)}
       <div class="event-card-progress-wrap">
         <div class="event-card-progress-bar"><div class="event-card-progress-fill" style="width:${e.totalSlots ? Math.round((e.signedCount / e.totalSlots) * 100) : 0}%"></div></div>
         <span class="event-card-progress-label">${e.signedCount}/${e.totalSlots}</span>
@@ -157,7 +158,98 @@ function renderList() {
   grid.querySelectorAll('.event-card').forEach(card => {
     card.addEventListener('click', () => openEvent(card.dataset.id));
   });
+
+  renderNextUp();
 }
+
+/* ---------- role fill bars + "Next up" panel (site overhaul) ----------
+   Both read e.roleFill ([{category, filled, total}] in role order) from
+   GET /api/events. If it's missing (e.g. an older server), they simply
+   render nothing — the card's existing progress bar is still there. */
+const ROLE_FILL_COLOR = { Tank: 'var(--tank)', Support: 'var(--support)', DPS: 'var(--dps)', Healer: 'var(--healer)', Battlemount: 'var(--gank)' };
+
+function roleFillBarsHtml(roleFill) {
+  if (!Array.isArray(roleFill) || roleFill.length === 0) return '';
+  const bars = roleFill.map(r => {
+    const pct = r.total ? Math.round((r.filled / r.total) * 100) : 0;
+    return `<span title="${escapeHtml(r.category)} ${r.filled}/${r.total}"><i style="width:${pct}%;background:${ROLE_FILL_COLOR[r.category] || 'var(--accent)'}"></i></span>`;
+  }).join('');
+  const legend = roleFill.map(r =>
+    `<span><i class="ovh-dot" style="background:${ROLE_FILL_COLOR[r.category] || 'var(--accent)'}"></i>${escapeHtml(r.category)} <b>${r.filled}/${r.total}</b></span>`
+  ).join('');
+  return `<div class="ovh-role-fill" style="--n:${roleFill.length}" aria-hidden="true">${bars}</div>
+      <div class="ovh-role-legend">${legend}</div>`;
+}
+
+// The soonest open event that hasn't started more than an hour ago.
+function pickNextUpEvent() {
+  const now = Date.now();
+  let best = null;
+  for (const e of allEvents) {
+    if (e.closed || e.cancelled || !e.startsAt) continue;
+    if (e.startsAt < now - 60 * 60 * 1000) continue;
+    if (!best || e.startsAt < best.startsAt) best = e;
+  }
+  return best;
+}
+
+function nextUpCountdownHtml(startsAt) {
+  const ms = startsAt - Date.now();
+  if (ms <= 0) return '<div><strong>Now</strong><span>started</span></div>';
+  const totalMin = Math.floor(ms / 60000);
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  const pad = n => String(n).padStart(2, '0');
+  const parts = days > 0
+    ? [[days, days === 1 ? 'day' : 'days'], [pad(hours), 'hours']]
+    : [[pad(hours), 'hours'], [pad(mins), 'minutes']];
+  return parts.map(([v, l]) => `<div><strong>${v}</strong><span>${l}</span></div>`).join('');
+}
+
+function renderNextUp() {
+  const wrap = document.getElementById('ovh-next-up-wrap');
+  if (!wrap) return;
+  const e = pickNextUpEvent();
+  if (!e) { wrap.hidden = true; wrap.innerHTML = ''; return; }
+  const rows = (e.roleFill || []).map(r => {
+    const pct = r.total ? Math.round((r.filled / r.total) * 100) : 0;
+    const color = ROLE_FILL_COLOR[r.category] || 'var(--accent)';
+    return `<span><i class="ovh-dot" style="background:${color}"></i>${escapeHtml(r.category)}</span>
+      <div class="bar"><i style="width:${pct}%;background:${color}"></i></div>
+      <span class="num">${r.filled}/${r.total}</span>`;
+  }).join('');
+  const missing = (e.roleFill || []).filter(r => r.filled < r.total).map(r => `${r.total - r.filled} ${r.category}`);
+  wrap.innerHTML = `
+    <section class="ovh-next-up" aria-label="Next up">
+      <div class="ovh-next-main">
+        <div class="ovh-next-kicker"><span class="event-type-badge type-${escapeHtml(e.type)}">${e.typeEmoji || '🔷'} ${escapeHtml(e.type)}</span>Next up</div>
+        <h2 class="ovh-next-title">${escapeHtml(e.title)}</h2>
+        <div class="ovh-next-meta">
+          <span class="event-card-time">${EventTime.html(e)}</span>
+          ${e.mass ? `<span>📍 ${escapeHtml(e.mass)}</span>` : ''}
+          ${e.sets ? `<span>Sets ${escapeHtml(e.sets)}</span>` : ''}
+          <span>Organized by ${escapeHtml(e.organizerTag)}</span>
+        </div>
+        <div class="ovh-countdown" id="ovh-next-countdown">${nextUpCountdownHtml(e.startsAt)}</div>
+        <button type="button" class="ovh-next-btn" id="ovh-next-open">Open roster &amp; sign up</button>
+      </div>
+      ${rows ? `<div class="ovh-next-roster">
+        <div class="ovh-next-roster-head"><span>Roster</span><span>${e.signedCount} / ${e.totalSlots}</span></div>
+        <div class="ovh-next-rows">${rows}</div>
+        ${missing.length ? `<div class="ovh-role-legend">Still needed: ${escapeHtml(missing.join(', '))}</div>` : ''}
+      </div>` : ''}
+    </section>`;
+  wrap.hidden = false;
+  document.getElementById('ovh-next-open').addEventListener('click', () => openEvent(e.id));
+}
+
+// Keep the "Next up" countdown current without re-rendering the whole list.
+setInterval(() => {
+  const el = document.getElementById('ovh-next-countdown');
+  const e = pickNextUpEvent();
+  if (el && e) el.innerHTML = nextUpCountdownHtml(e.startsAt);
+}, 30 * 1000);
 
 /* ---------- detail view ---------- */
 async function openEvent(id) {

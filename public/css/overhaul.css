@@ -1,0 +1,303 @@
+/* ─────────────────────────────────────────
+   OVERHAUL — "one war room, three themes"
+   Loaded by every page EXCEPT the home page
+   (index.html), and everything here is scoped
+   to body.ovh, so the home page is untouched.
+
+   Built only on the theme tokens base.css,
+   theme-gilded.css ("new") and theme-xmas.css
+   ("xmas") already define, plus four new ones
+   per theme below:
+     --ovh-panel  panel fill
+     --ovh-blur   panel backdrop blur (none on Old)
+     --ovh-glow   panel shadow / glow
+     --ovh-band   the theme's background art, shown
+                  as a faded band at the top of the
+                  page instead of full-page wallpaper
+   Must load AFTER the theme files so equal-
+   specificity rules here win.
+
+   Layout rule: nothing here changes WHICH
+   element scrolls on the full-screen tool pages
+   (Builds, event detail, comp viewer/editor, VOD
+   review) — only list pages opt in to scrolling
+   their whole view, via .ovh-scroll in the HTML.
+───────────────────────────────────────── */
+
+/* ── 1. Theme tokens ── */
+body.ovh {
+  --ovh-panel: rgba(30,23,48,0.92);
+  --ovh-blur: none;
+  --ovh-glow: 0 12px 28px -16px rgba(0,0,0,0.7);
+  --ovh-band: url('../assets/bg.jpg');
+  --ovh-wash: rgba(18,14,28,0.5);
+  --ovh-wash-2: rgba(18,14,28,0.78);
+  --ovh-glow-spot: transparent;
+  --ovh-gutter: max(24px, calc((100% - 1200px) / 2));
+  /* Old theme only: faint text lifted to pass 4.5:1 on its surfaces */
+  --ink-faint: #948ab0;
+}
+html[data-theme="new"] body.ovh {
+  --ovh-panel: rgba(20,16,10,0.55);
+  --ovh-blur: blur(22px) saturate(160%);
+  --ovh-glow: inset 0 1px 0 rgba(232,196,140,0.12), 0 10px 24px -14px rgba(0,0,0,0.6), 0 0 20px -12px rgba(240,181,61,0.35);
+  --ovh-wash: rgba(5,8,13,0.6);
+  --ovh-wash-2: rgba(5,8,13,0.84);
+  --ovh-glow-spot: rgba(240,181,61,0.18);
+  --ink-faint: #a2946f;
+}
+html[data-theme="xmas"] body.ovh {
+  --ovh-panel: rgba(11,32,51,0.55);
+  --ovh-blur: blur(22px) saturate(160%);
+  --ovh-glow: inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 24px -14px rgba(0,0,0,0.6), 0 0 20px -12px rgba(58,160,216,0.45);
+  --ovh-band: url('../assets/xmas-bg.jpg');
+  --ovh-wash: rgba(4,16,28,0.38);
+  --ovh-wash-2: rgba(4,16,28,0.72);
+  --ovh-glow-spot: rgba(58,160,216,0.16);
+  --ink-faint: #8fb0cc;
+}
+
+/* ── 2. Background: art as a faded band at the top, solid below ── */
+body.ovh,
+html[data-theme="new"] body.ovh,
+html[data-theme="xmas"] body.ovh {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(720px 360px at 12% 0%, var(--ovh-glow-spot), transparent 65%),
+    linear-gradient(180deg, var(--ovh-wash) 0, var(--ovh-wash-2) 240px, var(--bg) 560px),
+    var(--ovh-band);
+  background-size: 100% 100%, 100% 100%, 100% auto;
+  background-position: top center, top center, center top;
+  background-repeat: no-repeat;
+  background-attachment: scroll;
+}
+@media (max-width: 880px) {
+  body.ovh, html[data-theme="new"] body.ovh, html[data-theme="xmas"] body.ovh {
+    background-size: 100% 100%, 100% 100%, auto 520px;
+  }
+}
+
+/* ── 3. Header: clearer current-page marker ── */
+body.ovh .site-nav a.active { box-shadow: inset 0 -2px 0 var(--accent); border-radius: 7px 7px 0 0; }
+
+/* ── 4. Page title area (added to list pages) + existing section heads ── */
+body.ovh .ovh-head { padding: 44px var(--ovh-gutter) 6px; flex-shrink: 0; }
+body.ovh .ovh-eyebrow,
+body.ovh .section-eyebrow {
+  font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim);
+}
+body.ovh .ovh-title,
+body.ovh .wrap.section > .section-head .section-title {
+  margin: 10px 0 0; font-family: 'Big Shoulders Display', sans-serif; font-weight: 800;
+  font-size: 56px; line-height: 0.95; text-transform: uppercase; letter-spacing: 0.01em; color: var(--ink);
+}
+body.ovh .ovh-sub,
+body.ovh .wrap.section > .section-head .section-sub { margin: 12px 0 0; font-size: 14.5px; line-height: 1.6; color: var(--ink-dim); max-width: 62ch; }
+body.ovh .wrap.section > .section-head { max-width: none; }
+/* The fixed-height Builds app gets a compact one-line version */
+body.ovh .ovh-head.ovh-head-compact { padding-top: 22px; padding-bottom: 4px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+body.ovh .ovh-head-compact .ovh-title { font-size: 40px; margin: 0; }
+@media (max-width: 700px) {
+  body.ovh .ovh-head { padding-top: 22px; }
+  body.ovh .ovh-title, body.ovh .wrap.section > .section-head .section-title { font-size: 38px; }
+  body.ovh .ovh-sub { display: none; }
+  body.ovh .ovh-head-compact .ovh-title { font-size: 30px; }
+}
+
+/* ── 5. List pages scroll as one page (opt-in via .ovh-scroll) ── */
+body.ovh .app-main.ovh-scroll { overflow-y: auto; }
+body.ovh .app-main.ovh-scroll > .event-card-grid,
+body.ovh .app-main.ovh-scroll > .loot-card-grid,
+body.ovh .app-main.ovh-scroll > .ann-grid {
+  overflow: visible; flex: none; min-height: auto;
+}
+
+/* ── 6. Centered 1200px column on full-width pages ──
+   Padding only — the scroll containers stay exactly as they were. */
+body.ovh .controls,
+body.ovh .tab-nav,
+body.ovh .event-card-grid,
+body.ovh .loot-card-grid,
+body.ovh .ann-grid,
+body.ovh .event-detail-head-row,
+body.ovh .event-detail-layout,
+body.ovh .comp-viewer-layout,
+body.ovh .comp-editor-wrap,
+body.ovh .ovh-next-up-wrap {
+  padding-left: var(--ovh-gutter);
+  padding-right: var(--ovh-gutter);
+}
+body.ovh .event-detail-app { padding-left: 0; padding-right: 0; }
+body.ovh .wrap.loot-top-grid { max-width: none; margin-left: 0; margin-right: 0; padding-left: var(--ovh-gutter); padding-right: var(--ovh-gutter); }
+/* Admin tools (Emoji Linking, Spell Picker) keep their full-width layout;
+   VOD review's list centers as one block (its live room is untouched). */
+body.ovh #emoji-linking-app > .controls,
+body.ovh #spell-picker-app > .controls { padding-left: 28px; padding-right: 28px; }
+body.ovh #vod-list-view { padding-left: var(--ovh-gutter); padding-right: var(--ovh-gutter); }
+body.ovh #vod-list-view > .controls { padding-left: 0; padding-right: 0; }
+@media (max-width: 880px) {
+  body.ovh #emoji-linking-app > .controls,
+  body.ovh #spell-picker-app > .controls { padding-left: 16px; padding-right: 16px; }
+}
+
+/* Toolbars sit inside the column instead of being full-bleed bars */
+body.ovh .controls { background: transparent; border-bottom: 0; padding-top: 14px; padding-bottom: 14px; }
+body.ovh .tab-nav { background: transparent; }
+body.ovh .search-wrap input { background: var(--surface); min-height: 44px; border-radius: 10px; }
+body.ovh .filter-btn { min-height: 38px; border-radius: 9px; }
+body.ovh .filter-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+/* Primary "+ New …" actions read as primary */
+body.ovh .comp-add-btn {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700;
+  min-height: 44px; border-radius: 10px;
+}
+body.ovh .comp-add-btn:hover { background: var(--accent); color: var(--accent-ink); filter: brightness(1.08); }
+body.ovh .comp-reset-btn { min-height: 44px; border-radius: 10px; color: var(--ink-dim); }
+
+/* ── 7. Panels: one look per theme, on every page ──
+   Old: solid. Gilded / Christmas: frosted glass (their theme files
+   already gave Home/Events/Comps this; now every page gets it). */
+body.ovh .event-card,
+body.ovh .event-info-card,
+body.ovh .event-party-card,
+body.ovh .event-your-signup,
+body.ovh .roster-card,
+body.ovh .loot-card,
+body.ovh .loot-numbers,
+body.ovh .history-table-wrap,
+body.ovh .ledger-panel,
+body.ovh .profile-banner,
+body.ovh .weapon-grid-panel,
+body.ovh .ann-card,
+body.ovh .vod-request-card,
+body.ovh .sp-gear-block,
+body.ovh .ovh-next-up {
+  background: var(--ovh-panel);
+  -webkit-backdrop-filter: var(--ovh-blur);
+  backdrop-filter: var(--ovh-blur);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--ovh-glow);
+}
+body.ovh .event-card,
+body.ovh .loot-card,
+body.ovh .ann-card,
+body.ovh .vod-request-card,
+body.ovh .history-table-wrap,
+body.ovh .ledger-panel,
+body.ovh .weapon-grid-panel,
+body.ovh .event-info-card,
+body.ovh .event-party-card { border-radius: 16px; }
+body.ovh .event-card:hover,
+body.ovh .roster-card:hover,
+body.ovh .vod-request-card:hover { border-color: var(--accent); }
+/* Tables inside panels: header row matches the panel, not the page */
+body.ovh .history-table-wrap thead th { background: var(--surface); }
+
+/* Builds (desktop): the table and detail become two panels in the column.
+   Below 881px builds.css slides the detail pane over the table — left alone. */
+@media (min-width: 881px) {
+  body.ovh .tab-panel .main { padding: 0 var(--ovh-gutter) 20px; gap: 18px; }
+  body.ovh .table-pane,
+  body.ovh .detail-pane {
+    background: var(--ovh-panel);
+    -webkit-backdrop-filter: var(--ovh-blur);
+    backdrop-filter: var(--ovh-blur);
+    border: 1px solid var(--line-2);
+    box-shadow: var(--ovh-glow);
+    border-radius: 16px;
+  }
+  body.ovh .table-pane thead th { background: var(--surface); }
+}
+
+/* ── 8. Event cards: type stripe, countdown, role fill ── */
+body.ovh .event-card { padding: 18px; gap: 10px; }
+body.ovh .event-card-title { font-family: 'Big Shoulders Display', sans-serif; font-weight: 800; font-size: 24px; line-height: 1.02; }
+body.ovh .ovh-role-fill { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+body.ovh .ovh-role-fill span { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; position: relative; }
+body.ovh .ovh-role-fill span i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+body.ovh .ovh-role-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--ink-dim); }
+body.ovh .ovh-role-legend b { font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--ink); }
+body.ovh .ovh-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+
+/* "Next up" panel on the Events list */
+body.ovh .ovh-next-up-wrap { padding-top: 8px; padding-bottom: 4px; flex-shrink: 0; }
+body.ovh .ovh-next-up {
+  display: flex; flex-wrap: wrap; gap: 20px 32px; padding: 24px; border-radius: 18px; border-color: var(--accent);
+}
+body.ovh .ovh-next-main { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+body.ovh .ovh-next-kicker { display: flex; align-items: center; gap: 10px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+body.ovh .ovh-next-title { margin: 0; font-family: 'Big Shoulders Display', sans-serif; font-weight: 800; font-size: 40px; line-height: 1; color: var(--ink); }
+body.ovh .ovh-next-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--ink-dim); }
+body.ovh .ovh-countdown { display: flex; gap: 10px; }
+body.ovh .ovh-countdown div {
+  min-width: 72px; padding: 8px 0; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line);
+  display: flex; flex-direction: column; align-items: center;
+}
+body.ovh .ovh-countdown strong { font-family: 'JetBrains Mono', monospace; font-size: 30px; font-weight: 600; color: var(--accent); line-height: 1.1; }
+body.ovh .ovh-countdown span { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
+body.ovh .ovh-next-roster {
+  flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 10px;
+  padding: 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+}
+body.ovh .ovh-next-roster-head { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
+body.ovh .ovh-next-rows { display: grid; grid-template-columns: 96px minmax(0, 1fr) 36px; align-items: center; gap: 9px 12px; font-size: 13px; }
+body.ovh .ovh-next-rows .bar { height: 8px; border-radius: 4px; background: var(--surface-2); position: relative; overflow: hidden; }
+body.ovh .ovh-next-rows .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+body.ovh .ovh-next-rows .num { font-family: 'JetBrains Mono', monospace; text-align: right; color: var(--ink-dim); }
+body.ovh .ovh-next-btn {
+  align-self: flex-start; min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700;
+}
+body.ovh .ovh-next-btn:hover { filter: brightness(1.08); }
+@media (max-width: 700px) {
+  body.ovh .ovh-next-title { font-size: 28px; }
+  body.ovh .ovh-next-up { padding: 18px; }
+}
+
+/* ── 9. Phones: the main nav becomes a bottom tab bar ── */
+@media (max-width: 700px) {
+  body.ovh { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  /* A backdrop-filter on the header would make the fixed tab bar (which
+     lives inside the header) position against the header instead of the
+     screen — so phones get a solid header instead of a blurred one. */
+  body.ovh .site-header,
+  html[data-theme="new"] body.ovh .site-header,
+  html[data-theme="xmas"] body.ovh .site-header {
+    -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg);
+  }
+  /* Short visible labels; the full name stays as the link's text for screen readers */
+  body.ovh .site-nav a[href="loot.html"],
+  body.ovh .site-nav a[href="comps.html"] { font-size: 0; }
+  body.ovh .site-nav a[href="loot.html"]::after,
+  body.ovh .site-nav a[href="comps.html"]::after { font-size: 10.5px; }
+  body.ovh .site-nav a[href="loot.html"]::after { content: 'Loot'; }
+  body.ovh .site-nav a[href="comps.html"]::after { content: 'Comps'; }
+  body.ovh .site-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; order: 0; margin: 0;
+    display: flex; justify-content: space-around; gap: 0; overflow: visible;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-top: 1px solid var(--line-2);
+    box-shadow: 0 -10px 24px -12px rgba(0,0,0,0.6);
+  }
+  body.ovh .site-nav a {
+    flex: 1 1 0; min-width: 0; min-height: 56px; padding: 6px 2px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 10.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  body.ovh .site-nav a.officer-only:not(.visible),
+  body.ovh .site-nav a.logged-in-only:not(.visible) { display: none; }
+  body.ovh .site-nav a.active { box-shadow: none; background: var(--accent-dim); }
+  body.ovh .site-nav a::before {
+    content: ''; width: 22px; height: 22px; flex-shrink: 0; background: currentColor;
+    -webkit-mask: var(--ovh-icon) center / contain no-repeat; mask: var(--ovh-icon) center / contain no-repeat;
+  }
+  body.ovh .site-nav a[href="index.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7'/%3E%3Cpath d='M5 10v10h14V10'/%3E%3C/svg%3E"); }
+  body.ovh .site-nav a[href="builds.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 4l5.5 5.5-10 10H4.5v-5.5z'/%3E%3Cpath d='M12 6.5l5.5 5.5'/%3E%3C/svg%3E"); }
+  body.ovh .site-nav a[href="roster.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='7' r='3.2'/%3E%3Cpath d='M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6'/%3E%3C/svg%3E"); }
+  body.ovh .site-nav a[href="events.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E"); }
+  body.ovh .site-nav a[href="loot.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9h16v11H4z'/%3E%3Cpath d='M4 9l2-5h12l2 5M10 13h4'/%3E%3C/svg%3E"); }
+  body.ovh .site-nav a[href="comps.html"] { --ovh-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='7' height='7' rx='1.5'/%3E%3Crect x='13' y='4' width='7' height='7' rx='1.5'/%3E%3Crect x='4' y='13' width='7' height='7' rx='1.5'/%3E%3Crect x='13' y='13' width='7' height='7' rx='1.5'/%3E%3C/svg%3E"); }
+  body.ovh #toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+}
