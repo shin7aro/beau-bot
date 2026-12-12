@@ -167,3 +167,21 @@
   .gw-open-action { max-width: none; flex: 1 1 100%; }
   .gw-open-action .gw-btn-primary { flex: 1 1 100%; }
 }
+
+/* ── managing an open giveaway (officers) ── */
+.gw-open-card.is-clickable { cursor: pointer; }
+.gw-open-card.is-clickable:hover { border-color: var(--accent); }
+.gw-manage { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.gw-settings { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface-2); }
+.gw-settings input[type="text"], .gw-settings input[type="number"], .gw-settings input[type="datetime-local"], .gw-settings select {
+  min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; width: 100%;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; color-scheme: dark;
+}
+.gw-settings input:focus-visible, .gw-settings select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gw-settings .gw-field label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.gw-reminders { flex: 1 1 260px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 18px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface-2); }
+.gw-entries tr.is-hidden td { opacity: 0.6; }
+.gw-entries tr.is-hidden td:last-child { opacity: 1; }
+.gw-status.is-hidden { border-color: var(--dps); color: var(--dps); }
+.gw-entry-action { text-align: right; white-space: nowrap; }
+.gw-danger-row { padding-top: 16px; border-top: 1px solid var(--line); }

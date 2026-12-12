@@ -118,4 +118,24 @@ function buildOpenMessage(record, { pingRoleId = null } = {}) {
   return message;
 }
 
-module.exports = { buildResultMessage, buildRerollMessage, buildOpenMessage, exclusionsLine };
+// The #event-reminders ping for an open giveaway — same shape as the event
+// reminders (role ping, one line about it, a jump link to where the
+// button is). `pingedBy` adds a line for a reminder sent from the site.
+function buildReminderMessage(record, { pingRoleId = null, guildId, pingedBy = null } = {}) {
+  const ends = Math.floor(record.endsAt / 1000);
+  const entries = (record.entries || []).length;
+  const link = record.channelId && record.messageId && guildId
+    ? `https://discord.com/channels/${guildId}/${record.channelId}/${record.messageId}`
+    : (SITE_URL ? `${SITE_URL}/giveaways.html` : '');
+  const lines = [
+    pingRoleId ? `<@&${pingRoleId}> 🎉` : '🎉',
+    '',
+    `Giveaway reminder: **${String(record.prize).slice(0, 200)}** — winners drawn <t:${ends}:R> (<t:${ends}:f>)`,
+    '',
+    `${entries} ${entries === 1 ? 'entry' : 'entries'} so far.${link ? ` GO ENTER HERE ---> ${link}` : ''}`,
+  ];
+  if (pingedBy) lines.push('', `(pinged from the site by ${pingedBy})`);
+  return { content: lines.join('\n').slice(0, 2000), allowedMentions: { parse: [], roles: pingRoleId ? [pingRoleId] : [] } };
+}
+
+module.exports = { buildResultMessage, buildRerollMessage, buildOpenMessage, buildReminderMessage, exclusionsLine };

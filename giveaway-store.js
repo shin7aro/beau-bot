@@ -137,6 +137,48 @@ async function leave(id, userId) {
   return { record: out.record, removed: out.result.removed };
 }
 
+// Officer-only, open giveaways: quietly keep someone out of the draw (or
+// put them back). They stay in `entries` — and still see themselves as
+// entered — but the draw skips anyone in `hidden`.
+async function setHidden(id, userId, hidden) {
+  const out = await update(id, (record) => {
+    if (statusOf(record) !== 'open') return { error: 'not_open' };
+    if (!(record.entries || []).some((e) => e.id === userId)) return { error: 'not_entered' };
+    const set = new Set(record.hidden || []);
+    if (hidden) set.add(userId); else set.delete(userId);
+    record.hidden = [...set];
+    return {};
+  });
+  if (!out) return { error: 'not_found' };
+  if (out.result.error) return out.result;
+  return { record: out.record };
+}
+
+// Claims the right to send a reminder now: for the automatic one, only if
+// its interval has passed; for a manual one, at most once every
+// MANUAL_REMINDER_COOLDOWN_MS. Returns the record (with lastReminderAt
+// already set, so two checks can't both send) or null.
+const MANUAL_REMINDER_COOLDOWN_MS = 2 * 60 * 1000;
+async function claimReminder(id, { manual = false, now = Date.now() } = {}) {
+  const out = await update(id, (record) => {
+    if (statusOf(record) !== 'open' || record.endsAt <= now) return { error: 'not_open' };
+    const last = record.lastReminderAt || 0;
+    if (manual) {
+      if (now - last < MANUAL_REMINDER_COOLDOWN_MS) return { error: 'too_soon' };
+    } else {
+      const every = (record.reminderEveryMin || 0) * 60 * 1000;
+      if (!every) return { error: 'off' };
+      if (now - (last || record.createdAt) < every) return { error: 'not_due' };
+      if (record.endsAt - now < 2 * 60 * 1000) return { error: 'not_due' }; // about to be drawn anyway
+    }
+    record.lastReminderAt = now;
+    return {};
+  });
+  if (!out) return { error: 'not_found' };
+  if (out.result.error) return out.result;
+  return { record: out.record };
+}
+
 // Marks an open (or stuck) giveaway as being drawn, so only one draw runs.
 // Returns the record, or null if it wasn't ready to draw.
 async function claimForDraw(id, { force = false } = {}) {
@@ -254,6 +296,8 @@ module.exports = {
   listDue,
   enter,
   leave,
+  setHidden,
+  claimReminder,
   claimForDraw,
   list,
   get,

@@ -107,6 +107,19 @@
             <input id="gw-ends" type="datetime-local">
             <span class="gw-muted" id="gw-ends-note">Your local time. The bot draws automatically at that moment.</span>
           </div>
+          <div class="gw-field">
+            <label for="gw-remind">Reminders in #event-reminders</label>
+            <select id="gw-remind">
+              <option value="0">Off</option>
+              <option value="30">Every 30 minutes</option>
+              <option value="60">Every hour</option>
+              <option value="180">Every 3 hours</option>
+              <option value="360" selected>Every 6 hours</option>
+              <option value="720">Every 12 hours</option>
+              <option value="1440">Once a day</option>
+            </select>
+            <span class="gw-muted">Pings @Dahalo with a link to the giveaway, replacing the previous reminder. You can also send one by hand later.</span>
+          </div>
         </div>
 
         <div class="gw-sub" data-pool="event" hidden>

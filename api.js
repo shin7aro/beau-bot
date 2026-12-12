@@ -1642,21 +1642,49 @@ router.get('/api/giveaways', auth.requireOfficer, async (req, res) => {
 
 // ── Open giveaways (members press "Enter giveaway") ──
 const GIVEAWAY_MAX_OPEN_DAYS = 60;
+// Reminder choices for #event-reminders, in minutes (0 = off).
+const GIVEAWAY_REMINDER_CHOICES = [0, 30, 60, 180, 360, 720, 1440];
+
+// Shared checks for an open giveaway's editable settings. Every field is
+// optional (only what's sent is checked); returns { patch } or { error }.
+function cleanOpenSettings(body, { requireAll = false } = {}) {
+  const patch = {};
+  if (requireAll || body.prize !== undefined) {
+    const prize = String(body.prize || '').trim();
+    if (!prize) return { error: 'Name the prize.' };
+    if (prize.length > GIVEAWAY_PRIZE_MAX) return { error: `Keep the prize under ${GIVEAWAY_PRIZE_MAX} characters.` };
+    patch.prize = prize;
+  }
+  if (requireAll || body.winners !== undefined) {
+    const count = Math.floor(Number(body.winners));
+    if (!Number.isFinite(count) || count < 1 || count > GIVEAWAY_MAX_WINNERS) return { error: `Number of winners must be 1 to ${GIVEAWAY_MAX_WINNERS}.` };
+    patch.winnersRequested = count;
+  }
+  if (requireAll || body.endsAt !== undefined) {
+    const endsAt = Math.floor(Number(body.endsAt));
+    if (!Number.isFinite(endsAt) || endsAt < Date.now() + 60 * 1000) return { error: 'Pick an end date and time at least a minute from now.' };
+    if (endsAt > Date.now() + GIVEAWAY_MAX_OPEN_DAYS * DAY_MS) return { error: `The end date can be at most ${GIVEAWAY_MAX_OPEN_DAYS} days away.` };
+    patch.endsAt = endsAt;
+  }
+  if (requireAll || body.reminderEveryMin !== undefined) {
+    const every = Number(body.reminderEveryMin || 0);
+    if (!GIVEAWAY_REMINDER_CHOICES.includes(every)) return { error: 'Pick how often to send reminders.' };
+    patch.reminderEveryMin = every;
+  }
+  if (body.exclude !== undefined) {
+    const ex = body.exclude || {};
+    patch.exclude = { officers: ex.officers === true, recentWinners: ex.recentWinners === true, inactive: ex.inactive !== false };
+  }
+  return { patch };
+}
 
 // Starts one: saves it as open and posts the message with the Enter button
 // in the channel the officer picked (required — it's how people enter).
 router.post('/api/giveaways/open', auth.requireOfficer, async (req, res) => {
   const body = req.body || {};
-  const prize = String(body.prize || '').trim();
-  if (!prize) return res.status(400).json({ error: 'Name the prize.' });
-  if (prize.length > GIVEAWAY_PRIZE_MAX) return res.status(400).json({ error: `Keep the prize under ${GIVEAWAY_PRIZE_MAX} characters.` });
-  const count = Math.floor(Number(body.winners));
-  if (!Number.isFinite(count) || count < 1 || count > GIVEAWAY_MAX_WINNERS) {
-    return res.status(400).json({ error: `Number of winners must be 1 to ${GIVEAWAY_MAX_WINNERS}.` });
-  }
-  const endsAt = Math.floor(Number(body.endsAt));
-  if (!Number.isFinite(endsAt) || endsAt < Date.now() + 60 * 1000) return res.status(400).json({ error: 'Pick an end date and time at least a minute from now.' });
-  if (endsAt > Date.now() + GIVEAWAY_MAX_OPEN_DAYS * DAY_MS) return res.status(400).json({ error: `The end date can be at most ${GIVEAWAY_MAX_OPEN_DAYS} days away.` });
+  const settings = cleanOpenSettings(body, { requireAll: true });
+  if (settings.error) return res.status(400).json({ error: settings.error });
+  const { prize, winnersRequested: count, endsAt, reminderEveryMin } = settings.patch;
   const { config, error } = cleanGiveawayConfig({ ...body, pool: { mode: 'signup' } });
   if (error) return res.status(400).json({ error });
 
@@ -1673,6 +1701,9 @@ router.post('/api/giveaways/open', auth.requireOfficer, async (req, res) => {
     config,
     scopeLabel: 'Everyone who pressed Enter giveaway',
     endsAt,
+    reminderEveryMin,
+    lastReminderAt: null,
+    hidden: [],
     entries: [],
     entrants: [],
     totalTickets: 0,
@@ -1740,6 +1771,70 @@ router.post('/api/giveaways/:id/leave', auth.requireMember, async (req, res) => 
   res.json({ entered: false, entryCount: (out.record.entries || []).length });
 });
 
+// Officer: change an open giveaway's settings while it runs. The Discord
+// message is updated to match; entries are kept (the "leave out" rules
+// are applied again at the draw, and the entry list shows who they'd stop).
+router.patch('/api/giveaways/:id/settings', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const { patch, error } = cleanOpenSettings(req.body || {});
+  if (error) return res.status(400).json({ error });
+  const changes = [];
+  const out = await giveawayStore.update(req.params.id, (r) => {
+    if (giveawayStore.statusOf(r) !== 'open') return { error: 'not_open' };
+    if (patch.prize !== undefined && patch.prize !== r.prize) { changes.push(`prize "${r.prize}" → "${patch.prize}"`); r.prize = patch.prize; }
+    if (patch.winnersRequested !== undefined && patch.winnersRequested !== r.winnersRequested) { changes.push(`winners ${r.winnersRequested} → ${patch.winnersRequested}`); r.winnersRequested = patch.winnersRequested; }
+    if (patch.endsAt !== undefined && patch.endsAt !== r.endsAt) { changes.push('deadline'); r.endsAt = patch.endsAt; }
+    if (patch.reminderEveryMin !== undefined && patch.reminderEveryMin !== (r.reminderEveryMin || 0)) { changes.push('reminders'); r.reminderEveryMin = patch.reminderEveryMin; }
+    if (patch.exclude) {
+      const before = JSON.stringify((r.config && r.config.exclude) || {});
+      r.config = { ...(r.config || {}), exclude: patch.exclude };
+      if (JSON.stringify(patch.exclude) !== before) changes.push('who can enter');
+    }
+    return {};
+  });
+  if (!out) return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.result.error) return res.status(400).json({ error: "This giveaway isn't open any more." });
+  if (changes.length) {
+    giveawayLive.scheduleRefresh(req.params.id);
+    activityStore.log(req.user, 'giveaway.edit', `Edited the "${out.record.prize}" giveaway: ${changes.join(', ')}`);
+  }
+  res.json({ ...out.record, entries: await giveawayLive.annotateEntries(out.record) });
+});
+
+// Officer: quietly keep someone out of the draw (or put them back). They
+// still see themselves as entered; nothing is posted anywhere.
+router.post('/api/giveaways/:id/hide', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  const userId = String((req.body && req.body.userId) || '');
+  const hidden = Boolean(req.body && req.body.hidden);
+  const out = await giveawayStore.setHidden(req.params.id, userId, hidden);
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'not_open') return res.status(400).json({ error: "This giveaway isn't open any more." });
+  if (out.error === 'not_entered') return res.status(400).json({ error: "That person hasn't entered this giveaway." });
+  const who = (out.record.entries || []).find((e) => e.id === userId);
+  activityStore.log(req.user, 'giveaway.hide', `${hidden ? 'Kept' : 'Put'} ${who ? who.username : userId} ${hidden ? 'out of' : 'back in'} the "${out.record.prize}" draw`);
+  res.json({ ...out.record, entries: await giveawayLive.annotateEntries(out.record) });
+});
+
+// Officer: post a reminder in #event-reminders right now.
+router.post('/api/giveaways/:id/remind', auth.requireOfficer, async (req, res) => {
+  if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
+  if (!requireDiscordClient(res)) return;
+  let out;
+  try {
+    out = await giveawayLive.sendReminder(req.params.id, { manual: true, by: giveawayUser(req) });
+  } catch (err) {
+    console.error('Failed to send giveaway reminder', err);
+    return res.status(400).json({ error: "Couldn't post in #event-reminders — check the bot has access to it." });
+  }
+  if (out.error === 'not_found') return res.status(404).json({ error: 'Giveaway not found.' });
+  if (out.error === 'not_open') return res.status(400).json({ error: "This giveaway isn't open any more." });
+  if (out.error === 'too_soon') return res.status(429).json({ error: 'A reminder went out less than 2 minutes ago.' });
+  if (out.error === 'no_channel') return res.status(400).json({ error: 'There is no #event-reminders channel to post in.' });
+  if (out.error === 'bot_offline') return res.status(503).json({ error: 'The bot is still starting up — try again in a few seconds.' });
+  res.json({ ...out.record, entries: await giveawayLive.annotateEntries(out.record) });
+});
+
 // Officer: draw an open giveaway now instead of waiting for its deadline.
 router.post('/api/giveaways/:id/end-now', auth.requireOfficer, async (req, res) => {
   if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
@@ -1761,6 +1856,7 @@ router.get('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
   if (!GIVEAWAY_ID_RE.test(req.params.id)) return res.status(404).json({ error: 'Giveaway not found.' });
   const record = await giveawayStore.get(req.params.id);
   if (!record) return res.status(404).json({ error: 'Giveaway not found.' });
+  if (giveawayStore.statusOf(record) === 'open') return res.json({ ...record, entries: await giveawayLive.annotateEntries(record) });
   res.json(record);
 });
 

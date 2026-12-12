@@ -14,12 +14,19 @@
 //   once even if a check and an officer's "End now" land together. If the
 //   bot was offline at the deadline, the draw happens as soon as it's
 //   back.
+// - Reminders: the same 15-second check posts a @Dahalo reminder in
+//   #event-reminders every `reminderEveryMin` minutes (the officer's
+//   choice, or off), replacing the previous one like event reminders do.
+//   Officers can also send one from the site (sendReminder, manual).
+// - Officers can quietly keep entrants out of the draw (`hidden`); those
+//   people still see themselves as entered.
 // ──────────────────────────────────────────────────────────────────────
 
 const giveawayStore = require('./giveaway-store');
 const giveawayRender = require('./giveaway-render');
 const rosterStore = require('./roster-store');
 const activityStore = require('./activity-store');
+const eventRender = require('./event-render');
 
 const OFFICER_TIERS = new Set(['gm', 'right_hand', 'officer']);
 const RECENT_WINNER_DAYS = 30;
@@ -98,9 +105,11 @@ async function closeAndDraw(id, { force = false, by = null } = {}) {
     : new Set();
   const guild = isReady() ? client.guilds.cache.get(process.env.GUILD_ID) : null;
 
-  const left = { notInGuild: 0, officers: 0, inactive: 0, recentWinners: 0 };
+  const left = { notInGuild: 0, officers: 0, inactive: 0, recentWinners: 0, hidden: 0 };
+  const hidden = new Set(claimed.hidden || []);
   const eligible = [];
   for (const entry of claimed.entries || []) {
+    if (hidden.has(entry.id)) { left.hidden += 1; continue; }
     const pos = rosterStore.getEntry(positions, entry.id);
     if (exclude.officers && OFFICER_TIERS.has(pos.tier)) { left.officers += 1; continue; }
     if (exclude.inactive && pos.inactive) { left.inactive += 1; continue; }
@@ -136,6 +145,8 @@ async function closeAndDraw(id, { force = false, by = null } = {}) {
     `Drew ${winners.length} winner${winners.length === 1 ? '' : 's'} for "${record.prize}" (${(record.entries || []).length} entered, ${eligible.length} eligible)`
   );
 
+  deleteReminder(record).catch(() => {});
+
   // Close the original message and announce the result under it.
   try {
     const message = await fetchMessage(record);
@@ -164,8 +175,65 @@ async function cancel(id, by) {
   if (!out) return { error: 'not_found' };
   if (!out.result) return { error: 'not_open' };
   activityStore.log({ ...by, role: 'officer' }, 'giveaway.cancel', `Cancelled the "${out.record.prize}" giveaway`);
+  deleteReminder(out.record).catch(() => {});
   refreshMessage(id).catch((err) => console.error('Giveaway: failed to update the Discord message', err));
   return { record: out.record };
+}
+
+// ── #event-reminders pings ──
+function guildFor() {
+  return isReady() ? client.guilds.cache.get(process.env.GUILD_ID) : null;
+}
+
+async function deleteReminder(record) {
+  if (!record.lastReminderMessageId || !record.lastReminderChannelId || !isReady()) return;
+  const channel = await client.channels.fetch(record.lastReminderChannelId).catch(() => null);
+  if (channel) await eventRender.deletePreviousReminder(channel, record.lastReminderMessageId);
+}
+
+// Posts a reminder for one open giveaway. `manual` = an officer pressed
+// "Ping reminder now" (rate-limited to one every 2 minutes); otherwise
+// it only goes out when the giveaway's reminder interval has passed.
+// Returns { record } | { error }.
+async function sendReminder(id, { manual = false, by = null } = {}) {
+  const guild = guildFor();
+  if (!guild) return { error: 'bot_offline' };
+  const channel = eventRender.findEventRemindersChannel(guild);
+  if (!channel) return { error: 'no_channel' };
+  const claimed = await giveawayStore.claimReminder(id, { manual });
+  if (claimed.error) return claimed;
+  const record = claimed.record;
+  const role = eventRender.findDahaloRole(guild);
+  await deleteReminder(record).catch(() => {});
+  const sent = await channel.send(
+    giveawayRender.buildReminderMessage(record, { pingRoleId: role ? role.id : null, guildId: guild.id, pingedBy: manual && by ? by.username : null })
+  );
+  const out = await giveawayStore.update(id, (r) => {
+    r.lastReminderMessageId = sent.id;
+    r.lastReminderChannelId = channel.id;
+  });
+  if (manual && by) activityStore.log({ ...by, role: 'officer' }, 'giveaway.remind', `Pinged a reminder for the "${record.prize}" giveaway`);
+  return { record: out ? out.record : record };
+}
+
+// Each entry of an open giveaway with what officers need to see: whether
+// they've been quietly kept out, and whether the current rules would stop
+// them winning (rules may have changed since they entered).
+async function annotateEntries(record) {
+  const exclude = (record.config && record.config.exclude) || {};
+  const positions = await rosterStore.loadPositions();
+  const recent = exclude.recentWinners
+    ? await giveawayStore.recentWinnerIds(Date.now() - RECENT_WINNER_DAYS * DAY_MS, record.id)
+    : new Set();
+  const hidden = new Set(record.hidden || []);
+  return (record.entries || []).map((e) => {
+    const pos = rosterStore.getEntry(positions, e.id);
+    let cantWin = null;
+    if (exclude.officers && OFFICER_TIERS.has(pos.tier)) cantWin = 'Officer or GM';
+    else if (exclude.inactive && pos.inactive) cantWin = 'Inactive on the roster';
+    else if (recent.has(e.id)) cantWin = 'Won in the last 30 days';
+    return { ...e, hidden: hidden.has(e.id), cantWin };
+  });
 }
 
 async function checkDue() {
@@ -177,6 +245,19 @@ async function checkDue() {
         await closeAndDraw(record.id);
       } catch (err) {
         console.error(`Giveaway: automatic draw failed for ${record.id}`, err);
+      }
+    }
+    const now = Date.now();
+    for (const record of await giveawayStore.listOpen()) {
+      // Cheap check on the copy we just read, so a giveaway that isn't due
+      // doesn't cost a database write every 15 seconds.
+      const every = (record.reminderEveryMin || 0) * 60 * 1000;
+      if (!every || now - (record.lastReminderAt || record.createdAt) < every || record.endsAt - now < 2 * 60 * 1000) continue;
+      try {
+        const out = await sendReminder(record.id);
+        if (out.error === 'no_channel') break; // nothing to post into this round
+      } catch (err) {
+        console.error(`Giveaway: reminder failed for ${record.id}`, err);
       }
     }
   } catch (err) {
@@ -237,6 +318,8 @@ async function handleButton(interaction) {
 
 module.exports = {
   start,
+  sendReminder,
+  annotateEntries,
   eligibilityReason,
   scheduleRefresh,
   closeAndDraw,

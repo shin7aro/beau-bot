@@ -310,7 +310,7 @@ async function startOpen() {
     const settings = readSettings();
     gw.current = await api('/api/giveaways/open', {
       method: 'POST',
-      body: { prize, winners: count, endsAt, channelId, exclude: settings.exclude },
+      body: { prize, winners: count, endsAt, channelId, exclude: settings.exclude, reminderEveryMin: Number($('gw-remind').value) },
     });
     renderResult();
     toast('Giveaway started.');
@@ -371,11 +371,23 @@ function renderOpen() {
           <span class="gw-countdown num" data-ends="${g.endsAt}">${timeLeft(g.endsAt)}</span>
           <span class="gw-muted">Drawn ${fmtDateTime(g.endsAt)}</span>
         </div>
-        <div class="gw-open-action">${action}</div>
+        <div class="gw-open-action">${action}${gw.officer ? `<button type="button" class="btn gw-btn-sm" data-manage="${escapeHtml(g.id)}">Manage</button>` : ''}</div>
       </article>`;
   }).join('');
   el.querySelectorAll('[data-enter]').forEach((b) => b.addEventListener('click', () => enterOrLeave(b, b.dataset.enter, 'enter')));
   el.querySelectorAll('[data-leave]').forEach((b) => b.addEventListener('click', () => enterOrLeave(b, b.dataset.leave, 'leave')));
+  el.querySelectorAll('[data-manage]').forEach((b) => b.addEventListener('click', () => openGiveaway(b.dataset.manage)));
+  // Officers can also click anywhere on the card (the Manage button is the keyboard route).
+  if (gw.officer) {
+    el.querySelectorAll('.gw-open-card').forEach((card) => {
+      card.classList.add('is-clickable');
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        const btn = card.querySelector('[data-manage]');
+        if (btn) openGiveaway(btn.dataset.manage);
+      });
+    });
+  }
 }
 
 async function enterOrLeave(button, id, action) {
@@ -420,33 +432,146 @@ function avatarFor(id) {
   return window.discordAvatarUrl(id, hit ? hit.avatar : null, 64);
 }
 
+const REMIND_LABELS = { 0: 'Off', 30: 'Every 30 minutes', 60: 'Every hour', 180: 'Every 3 hours', 360: 'Every 6 hours', 720: 'Every 12 hours', 1440: 'Once a day' };
+
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 function renderOpenRecord(r, el) {
   const entries = r.entries || [];
   const cancelled = r.status === 'cancelled';
+  const open = r.status === 'open';
+  const ex = (r.config && r.config.exclude) || {};
+  const hiddenCount = entries.filter((e) => e.hidden).length;
+  const cantWinCount = entries.filter((e) => !e.hidden && e.cantWin).length;
+  const canWin = entries.length - hiddenCount - cantWinCount;
   el.hidden = false;
   el.classList.remove('is-test');
+
+  const entryRows = entries.map((e) => `
+    <tr class="${e.hidden ? 'is-hidden' : ''}">
+      <td><span class="gw-person"><img src="${avatarFor(e.id)}" alt="" loading="lazy"><span>${escapeHtml(e.username)}</span></span></td>
+      <td class="gw-muted">${e.at ? fmtDateTime(e.at) : ''}</td>
+      <td>${e.hidden ? '<span class="gw-status is-hidden">Kept out by officers</span>' : e.cantWin ? `<span class="gw-status">Can't win: ${escapeHtml(e.cantWin)}</span>` : '<span class="gw-status is-done">In the draw</span>'}</td>
+      <td class="gw-entry-action">${open ? `<button type="button" class="btn gw-btn-sm" data-hide="${escapeHtml(e.id)}" data-hidden="${e.hidden ? '0' : '1'}">${e.hidden ? 'Put back in the draw' : 'Keep out of the draw'}</button>` : ''}</td>
+    </tr>`).join('');
+
   el.innerHTML = `
     <div class="gw-result-head">
       <h2 class="gw-h2">${escapeHtml(r.prize)}</h2>
-      <span class="gw-muted">${cancelled ? `Cancelled${r.cancelledBy ? ` by ${escapeHtml(r.cancelledBy.username)}` : ''}` : `Open · started by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`}${r.channelName ? ` · posted in #${escapeHtml(r.channelName)}` : ''}</span>
+      <span class="gw-muted">${cancelled ? `Cancelled${r.cancelledBy ? ` by ${escapeHtml(r.cancelledBy.username)}` : ''}` : `${open ? 'Open' : 'Drawing'} · started by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`}${r.channelName ? ` · posted in #${escapeHtml(r.channelName)}` : ''}</span>
     </div>
     ${cancelled ? '' : `<div class="gw-open-time gw-open-time-lg">
       <span class="gw-countdown num" data-ends="${r.endsAt}">${timeLeft(r.endsAt)}</span>
       <span class="gw-muted">${plural(r.winnersRequested || 1, 'winner')}, drawn ${fmtDateTime(r.endsAt)}</span>
     </div>`}
+
+    ${open ? `<div class="gw-manage">
+      <form class="gw-settings" id="gw-settings" novalidate>
+        <h3 class="gw-h3">Settings</h3>
+        <div class="gw-row">
+          <div class="gw-field"><label for="gw-s-prize">Prize</label><input id="gw-s-prize" type="text" maxlength="120" value="${escapeHtml(r.prize)}"></div>
+          <div class="gw-field"><label for="gw-s-count">Winners</label><input id="gw-s-count" type="number" min="1" max="20" value="${r.winnersRequested || 1}"></div>
+        </div>
+        <div class="gw-row">
+          <div class="gw-field"><label for="gw-s-ends">Draw the winners on</label><input id="gw-s-ends" type="datetime-local" value="${toLocalInput(r.endsAt)}"></div>
+          <div class="gw-field"><label for="gw-s-remind">Reminders in #event-reminders</label><select id="gw-s-remind">${Object.entries(REMIND_LABELS).map(([v, l]) => `<option value="${v}" ${Number(v) === (r.reminderEveryMin || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        </div>
+        <fieldset class="gw-fieldset gw-checks"><legend>Leave out</legend>
+          <label class="gw-check"><input type="checkbox" id="gw-s-officers" ${ex.officers ? 'checked' : ''}><span>Officers and the GM</span></label>
+          <label class="gw-check"><input type="checkbox" id="gw-s-recent" ${ex.recentWinners ? 'checked' : ''}><span>Anyone who won in the last 30 days</span></label>
+          <label class="gw-check"><input type="checkbox" id="gw-s-inactive" ${ex.inactive ? 'checked' : ''}><span>Members marked inactive on the roster</span></label>
+        </fieldset>
+        <div class="gw-result-actions">
+          <button type="submit" class="gw-btn-primary gw-btn-sm" id="gw-s-save">Save changes</button>
+          <span class="gw-muted">The Discord message updates to match. Current entries are kept.</span>
+        </div>
+      </form>
+      <div class="gw-reminders">
+        <h3 class="gw-h3">Reminders</h3>
+        <p class="gw-muted">${(r.reminderEveryMin || 0) ? `${REMIND_LABELS[r.reminderEveryMin] || `Every ${r.reminderEveryMin} minutes`} in #event-reminders, pinging @Dahalo.` : 'Automatic reminders are off.'}${r.lastReminderAt ? ` Last one: ${fmtDateTime(r.lastReminderAt)}.` : ' None sent yet.'}</p>
+        <button type="button" class="btn gw-btn-sm" id="gw-remind-now">Ping reminder now</button>
+      </div>
+    </div>` : ''}
+
     <div>
-      <h3 class="gw-h3">${plural(entries.length, 'entry')}</h3>
-      ${entries.length ? `<ul class="gw-entry-list">${entries.map((e) => `<li><span class="gw-person"><img src="${avatarFor(e.id)}" alt="" loading="lazy"><span>${escapeHtml(e.username)}</span></span></li>`).join('')}</ul>` : '<p class="gw-muted">Nobody has entered yet.</p>'}
+      <div class="gw-preview-head">
+        <h3 class="gw-h3">${plural(entries.length, 'entry')}</h3>
+        ${entries.length ? `<span class="gw-muted">${canWin} can win${hiddenCount ? ` · ${hiddenCount} kept out` : ''}${cantWinCount ? ` · ${cantWinCount} blocked by the rules` : ''}</span>` : ''}
+      </div>
+      ${entries.length ? `<div class="gw-table-wrap"><table class="gw-table gw-entries">
+        <thead><tr><th scope="col">Name</th><th scope="col">Entered</th><th scope="col">Draw</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+        <tbody>${entryRows}</tbody></table></div>
+        ${open ? '<p class="gw-muted">"Keep out of the draw" is only visible to officers. That person still sees themselves as entered, and the entry count doesn\'t change.</p>' : ''}` : '<p class="gw-muted">Nobody has entered yet.</p>'}
     </div>
-    ${cancelled ? '' : `<div class="gw-result-actions">
+
+    ${open ? `<div class="gw-result-actions gw-danger-row">
       <button type="button" class="gw-btn-primary gw-btn-sm" id="gw-end-now">End now and draw</button>
       <button type="button" class="btn gw-btn-sm" id="gw-cancel">Cancel giveaway</button>
-      <span class="gw-muted">Entries are re-checked against the "leave out" rules at the draw.</span>
-    </div>`}`;
+    </div>` : ''}`;
+
   const endNow = $('gw-end-now');
   if (endNow) endNow.addEventListener('click', endNowCurrent);
   const cancelBtn = $('gw-cancel');
   if (cancelBtn) cancelBtn.addEventListener('click', cancelCurrent);
+  const settings = $('gw-settings');
+  if (settings) settings.addEventListener('submit', (e) => { e.preventDefault(); saveSettings(); });
+  const remindNow = $('gw-remind-now');
+  if (remindNow) remindNow.addEventListener('click', pingReminder);
+  el.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => toggleHidden(b)));
+}
+
+async function saveSettings() {
+  const ends = new Date($('gw-s-ends').value).getTime();
+  const btn = $('gw-s-save');
+  btn.disabled = true;
+  try {
+    gw.current = await api(`/api/giveaways/${encodeURIComponent(gw.current.id)}/settings`, {
+      method: 'PATCH',
+      body: {
+        prize: $('gw-s-prize').value.trim(),
+        winners: Number($('gw-s-count').value),
+        endsAt: Number.isFinite(ends) ? ends : null,
+        reminderEveryMin: Number($('gw-s-remind').value),
+        exclude: { officers: $('gw-s-officers').checked, recentWinners: $('gw-s-recent').checked, inactive: $('gw-s-inactive').checked },
+      },
+    });
+    renderResult();
+    toast('Giveaway updated.');
+    loadOpen();
+    loadHistory();
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false;
+  }
+}
+
+async function toggleHidden(button) {
+  button.disabled = true;
+  try {
+    gw.current = await api(`/api/giveaways/${encodeURIComponent(gw.current.id)}/hide`, {
+      method: 'POST', body: { userId: button.dataset.hide, hidden: button.dataset.hidden === '1' },
+    });
+    renderResult();
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+}
+
+async function pingReminder() {
+  const btn = $('gw-remind-now');
+  btn.disabled = true;
+  try {
+    gw.current = await api(`/api/giveaways/${encodeURIComponent(gw.current.id)}/remind`, { method: 'POST' });
+    renderResult();
+    toast('Reminder posted in #event-reminders.');
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false;
+  }
 }
 
 async function endNowCurrent() {
