@@ -5,7 +5,7 @@
 <script>(function(){try{var t=localStorage.getItem('rod-theme');if(t==='new'||t==='xmas')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Profile — Rise of Dahalo</title>
-<meta name="description" content="Member profile — role, attendance, and loot earned.">
+<meta name="description" content="Member profile — role, attendance, loot earned, and activity charts.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -63,10 +63,28 @@
 </div>
 
 <!-- PROFILE -->
-<section class="wrap section profile-section" id="profile-view" style="display:none">
-  <div class="profile-banner" id="profile-banner"><!-- filled by js/profile.js --></div>
-  <div class="profile-ledger" id="profile-ledger"><!-- filled by js/profile.js --></div>
-  <div class="profile-weapons" id="profile-weapons"><!-- filled by js/profile.js --></div>
+<section class="wrap section profile-section pf" id="profile-view" style="display:none">
+  <!-- every block below is filled by js/profile.js -->
+  <div class="pf-panel pf-hero" id="pf-hero"></div>
+
+  <div class="pf-tiles" id="pf-tiles" aria-label="Key stats"></div>
+
+  <div class="pf-row">
+    <div class="pf-panel pf-grow" id="pf-activity"></div>
+    <div class="pf-panel pf-side" id="pf-weekday"></div>
+  </div>
+
+  <div class="pf-row">
+    <div class="pf-panel pf-grow" id="pf-monthly"></div>
+    <div class="pf-panel pf-side" id="pf-split"></div>
+  </div>
+
+  <div class="pf-row">
+    <div class="pf-panel pf-radar-panel" id="pf-roles"></div>
+    <div class="pf-panel pf-grow" id="pf-weapons"></div>
+  </div>
+
+  <div class="pf-panel" id="pf-campaigns"></div>
 </section>
 
 <div class="wrap section" id="profile-error-view" style="display:none">

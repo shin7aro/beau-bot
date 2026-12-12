@@ -149,6 +149,7 @@ body.ovh .weapon-grid-panel,
 body.ovh .ann-card,
 body.ovh .vod-request-card,
 body.ovh .sp-gear-block,
+body.ovh .pf-panel,
 body.ovh .ovh-next-up {
   background: var(--ovh-panel);
   -webkit-backdrop-filter: var(--ovh-blur);

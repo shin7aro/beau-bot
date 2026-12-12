@@ -180,3 +180,190 @@
   .profile-ledger { grid-template-columns: 1fr; }
 }
 
+
+/* ═════════════════════════════════════════
+   PLAYER STATS LAYOUT (.pf) — hero, stat
+   tiles and the chart panels built by
+   profile.js. Every color is a theme token,
+   so Old / Gilded / Christmas all apply;
+   the frosted panel look itself comes from
+   overhaul.css (.pf-panel is in its panel
+   list).
+═════════════════════════════════════════ */
+.pf { gap: 18px; }
+.pf .mono { font-family: 'JetBrains Mono', monospace; }
+.pf-panel {
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 18px;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0;
+}
+.pf-kicker {
+  margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--ink-dim);
+}
+.pf-muted { font-size: 12.5px; color: var(--ink-dim); }
+.pf-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
+.pf-row { display: flex; flex-wrap: wrap; gap: 18px; }
+.pf-grow { flex: 999 1 560px; }
+.pf-side { flex: 1 1 300px; }
+.pf-radar-panel { flex: 1 1 420px; }
+
+/* ---------- hero ---------- */
+.pf-hero {
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: 22px 32px;
+  padding: 28px 30px; border-left: 4px solid var(--line-2);
+}
+/* overhaul.css's panel border would thin the tier accent back to 1px */
+body.ovh .pf-panel.pf-hero { border-left-width: 4px; }
+.pf-avatar { position: relative; width: 112px; height: 112px; flex-shrink: 0; }
+.pf-avatar svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pf-ring-track { fill: none; stroke: var(--surface-2); stroke-width: 6; }
+.pf-ring-fill {
+  fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round;
+  transform: rotate(-90deg); transform-origin: 56px 56px;
+}
+.pf-avatar img {
+  position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px);
+  border-radius: 50%; object-fit: cover; background: var(--surface-2);
+}
+.pf-level {
+  position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+  padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+  background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 600;
+}
+.pf-id { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-name {
+  margin: 0; font-family: 'Big Shoulders Display', sans-serif; font-weight: 800;
+  font-size: clamp(36px, 5vw, 56px); line-height: 0.95; color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.pf-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.pf-badge {
+  font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--c, var(--line-2)); color: var(--c, var(--ink));
+}
+.pf-badge-plain { --c: var(--line-2); color: var(--ink); }
+.pf-level-box { flex: 0 1 300px; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.pf-level-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--ink-dim); }
+.pf-meter { height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.pf-meter > * { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, var(--cosmic), var(--accent)); }
+.pf-meter-thin { height: 6px; border-radius: 3px; }
+.pf-meter-thin > * { background: var(--accent); border-radius: 3px; }
+
+/* ---------- stat tiles ---------- */
+.pf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.pf-tile { gap: 6px; padding: 20px 22px; }
+.pf-tile-value {
+  font-family: 'Big Shoulders Display', sans-serif; font-weight: 800;
+  font-size: 44px; line-height: 1; color: var(--ink);
+}
+.pf-tile-value.is-accent { color: var(--accent); }
+
+/* ---------- chart text + marks ---------- */
+.pf svg { display: block; width: 100%; height: auto; overflow: visible; }
+.pf-axis { fill: var(--ink-dim); font-size: 11px; }
+.pf-val { fill: var(--ink); font-size: 11.5px; }
+.pf-grid { stroke: var(--line); stroke-dasharray: 2 4; }
+.pf-baseline { stroke: var(--line-2); }
+.pf-hit { fill: transparent; cursor: default; outline: none; }
+.pf-hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
+
+.pf-heat-scroll { overflow-x: auto; }
+.pf-heat { min-width: 460px; max-width: 900px; }
+.pf-cell { fill: var(--surface-2); }
+.pf-cell.is-1 { fill: var(--accent); fill-opacity: 0.55; }
+.pf-cell.is-2 { fill: var(--accent); }
+.pf-cell:hover { stroke: var(--ink); stroke-width: 1.5; }
+.pf-legend { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-dim); flex-wrap: wrap; }
+.pf-key { width: 12px; height: 12px; border-radius: 3px; background: var(--surface-2); display: inline-block; }
+.pf-key.is-1 { background: var(--accent); opacity: 0.55; }
+.pf-key.is-2 { background: var(--accent); }
+
+.pf-weekday { max-width: 340px; margin: 0 auto; }
+.pf-bar { fill: var(--ink-faint); }
+.pf-bar.is-top { fill: var(--accent); }
+.pf-monthly { max-width: 900px; }
+
+.pf-legend-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-dim); }
+.pf-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.pf-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; flex-shrink: 0; }
+.pf-dot-lg { width: 10px; height: 10px; margin: 0; box-shadow: 0 0 0 3px var(--surface); }
+
+/* content split */
+.pf-range.filter-group { gap: 4px; }
+.pf-range .filter-btn, .pf-bucket .filter-btn { padding: 4px 10px; font-size: 11.5px; min-height: 30px; }
+.pf-split-bar { display: flex; height: 18px; gap: 2px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.pf-split-table { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 16px; font-size: 13.5px; align-items: baseline; }
+.pf-split-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* role radar */
+.pf-radar { max-width: 440px; margin: auto; }
+.pf-radar-ring { fill: none; stroke: var(--line-2); }
+.pf-radar-axis { stroke: var(--line); }
+.pf-radar-shape { fill: var(--accent); fill-opacity: 0.18; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.pf-radar-dot { stroke: var(--surface); stroke-width: 2; }
+.pf-radar-label { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.pf-radar-num { fill: var(--ink-dim); font-weight: 500; }
+
+/* weapon mastery */
+.pf-weapon-list { display: flex; flex-direction: column; gap: 4px; max-height: 470px; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+.pf-weapon {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 12px;
+  width: 100%; padding: 6px 8px; margin: 0 -8px; box-sizing: content-box;
+  background: none; border: 0; border-radius: 10px; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.pf-weapon:hover, .pf-weapon[aria-expanded="true"] { background: var(--surface-2); }
+.pf-weapon:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.pf-weapon-icon {
+  width: 44px; height: 44px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.pf-weapon.is-signature .pf-weapon-icon { border-color: var(--accent); }
+.pf-weapon-icon img { width: 40px; height: 40px; object-fit: contain; }
+.pf-weapon-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pf-weapon-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13.5px; }
+.pf-weapon-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pf-weapon-role { font-size: 12px; color: var(--ink-dim); white-space: nowrap; display: inline-flex; align-items: center; }
+.pf-weapon-count { text-align: right; font-size: 13px; }
+.pf-tag {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 5px; background: var(--accent-dim); color: var(--accent); margin-left: 4px; vertical-align: 1px;
+}
+.pf-hint { font-size: 11.5px; }
+
+/* campaigns timeline */
+.pf-timeline { display: flex; flex-direction: column; }
+.pf-campaign {
+  display: grid; grid-template-columns: 58px 14px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 40px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; color: var(--ink); text-decoration: none;
+}
+.pf-campaign:hover { background: var(--surface-2); }
+.pf-campaign-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-campaign-type { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+.pf-link { background: none; border: 0; padding: 6px 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.pf-link:hover { text-decoration: underline; }
+
+/* shared hover tooltip */
+.pf-tip {
+  position: fixed; z-index: 320; display: none; pointer-events: none;
+  max-width: 280px; padding: 8px 11px; border-radius: 9px;
+  background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font-size: 12px; line-height: 1.45; color: var(--ink-dim);
+}
+.pf-tip.is-open { display: block; }
+.pf-tip-head { font-weight: 700; color: var(--ink); }
+.pf-tip-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 700px) {
+  .pf-panel { padding: 18px 16px; }
+  .pf-hero { padding: 22px 18px; gap: 18px 20px; }
+  .pf-avatar { width: 88px; height: 88px; }
+  .pf-level-box { flex: 1 1 100%; min-width: 0; }
+  .pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .pf-tile { padding: 16px; }
+  .pf-tile-value { font-size: 34px; }
+  .pf-grow, .pf-side, .pf-radar-panel { flex-basis: 100%; }
+  .pf-campaign { grid-template-columns: 50px 12px minmax(0, 1fr) auto; gap: 8px; }
+  /* the month chart shrinks to about half size on a phone — scale its text back up */
+  .pf-monthly .pf-axis { font-size: 20px; }
+  .pf-monthly .pf-val { font-size: 21px; }
+}

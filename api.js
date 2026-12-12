@@ -1186,6 +1186,10 @@ async function computeProfileStats(userId) {
   const roleCounts = {};
   const weaponCountsByBucket = { PVP: {}, PVE: {} };
   const weaponEventsByBucket = { PVP: {}, PVE: {} };
+  // Which role slot each weapon was played in, per bucket — lets the
+  // profile page tag every weapon with the role it's usually played as
+  // (a weapon can sit in different categories across comps).
+  const weaponRolesByBucket = { PVP: {}, PVE: {} };
   const campaigns = [];
 
   for (const event of Object.values(events)) {
@@ -1214,6 +1218,9 @@ async function computeProfileStats(userId) {
         const weaponCounts = weaponCountsByBucket[bucket];
         if (weaponName && weaponCounts) {
           weaponCounts[weaponName] = (weaponCounts[weaponName] || 0) + 1;
+          const roleTally = weaponRolesByBucket[bucket][weaponName] ||
+            (weaponRolesByBucket[bucket][weaponName] = {});
+          roleTally[row.category] = (roleTally[row.category] || 0) + 1;
           // One row per event per weapon, even if the player happened to
           // fill two slots with the same weapon in that event.
           const byEvent = weaponEventsByBucket[bucket][weaponName] ||
@@ -1230,7 +1237,7 @@ async function computeProfileStats(userId) {
       }
     }
 
-    campaigns.push({ id: event.id, title: event.title, type: event.type, createdAt: event.createdAt });
+    campaigns.push({ id: event.id, title: event.title, type: event.type, createdAt: event.createdAt, startsAt: event.startsAt || null });
   }
 
   campaigns.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -1245,10 +1252,23 @@ async function computeProfileStats(userId) {
     }
   }
 
+  // Most-played role for one weapon in one bucket — ties keep the
+  // CATEGORY_ORDER order, same as favoriteRole above.
+  const weaponRoleFor = (bucket, name) => {
+    const tally = weaponRolesByBucket[bucket][name] || {};
+    let best = null;
+    let bestN = 0;
+    for (const role of comps.CATEGORY_ORDER) {
+      if ((tally[role] || 0) > bestN) { bestN = tally[role]; best = role; }
+    }
+    return best;
+  };
+
   const topWeaponsFrom = (bucket) => Object.entries(weaponCountsByBucket[bucket])
     .map(([name, count]) => ({
       name,
       count,
+      role: weaponRoleFor(bucket, name),
       events: [...(weaponEventsByBucket[bucket][name] || new Map()).values()]
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     }))
@@ -1257,7 +1277,12 @@ async function computeProfileStats(userId) {
   const topWeaponsPvp = topWeaponsFrom('PVP');
   const topWeaponsPve = topWeaponsFrom('PVE');
 
-  return { attendance, attendanceWeek, attendanceMonth, favoriteRole, recentCampaigns: campaigns, topWeaponsPvp, topWeaponsPve };
+  // Every role always present (0 when never played) so the profile's role
+  // chart can draw all five axes without guarding for missing keys.
+  const roleCountsOut = {};
+  for (const role of comps.CATEGORY_ORDER) roleCountsOut[role] = roleCounts[role] || 0;
+
+  return { attendance, attendanceWeek, attendanceMonth, favoriteRole, roleCounts: roleCountsOut, recentCampaigns: campaigns, topWeaponsPvp, topWeaponsPve };
 }
 
 // One member's profile — role, attendance, and loot earned. Gated the
@@ -1277,7 +1302,14 @@ router.get('/api/profile/:userId', auth.requireMember, async (req, res) => {
     const totals = await lootStore.getTotals();
     const lootRecord = totals.perMember[userId];
 
-    const { attendance, attendanceWeek, attendanceMonth, favoriteRole, recentCampaigns, topWeaponsPvp, topWeaponsPve } = await computeProfileStats(userId);
+    const { attendance, attendanceWeek, attendanceMonth, favoriteRole, roleCounts, recentCampaigns, topWeaponsPvp, topWeaponsPve } = await computeProfileStats(userId);
+
+    // Where this member's loot total ranks in the guild — same ordering as
+    // the loot page's leaderboard (totalReceived, highest first).
+    const lootRanked = Object.entries(totals.perMember || {})
+      .filter(([, rec]) => rec && rec.totalReceived > 0)
+      .sort((a, b) => b[1].totalReceived - a[1].totalReceived);
+    const lootRankIndex = lootRanked.findIndex(([id]) => id === userId);
 
     res.json({
       id: userId,
@@ -1291,10 +1323,14 @@ router.get('/api/profile/:userId', auth.requireMember, async (req, res) => {
       attendanceWeek,
       attendanceMonth,
       favoriteRole,
+      roleCounts,
       recentCampaigns,
       topWeaponsPvp,
       topWeaponsPve,
       totalLootEarned: lootRecord ? lootRecord.totalReceived : 0,
+      lootSplits: lootRecord ? lootRecord.splitsParticipated || 0 : 0,
+      lootRank: lootRankIndex >= 0 ? lootRankIndex + 1 : null,
+      lootRankOf: lootRanked.length,
     });
   } catch (err) {
     console.error(err);
