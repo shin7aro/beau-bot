@@ -494,6 +494,14 @@ body.app-shell .site-header { flex-shrink: 0; }
   .tab-panel.active { display: flex; }
   .tab-panel > .controls { flex-shrink: 0; }
   .tab-panel > .main { flex: 1; overflow: hidden; min-height: 0; }
+  /* Tabs that start as "coming soon" (gank, brawlclap, groupdungeon,
+     avadungeon) wrap their controls + table in #<tab>-builder, which builds.js
+     shows by clearing its inline display:none. Without these rules that
+     wrapper was a plain block, so its table/detail panes grew past the screen
+     (body is overflow:hidden) and builds below the fold were unreachable. */
+  .tab-panel > [id$="-builder"] { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+  .tab-panel > [id$="-builder"] > .controls { flex-shrink: 0; }
+  .tab-panel > [id$="-builder"] > .main { flex: 1; overflow: hidden; min-height: 0; }
 
   /* ── GENERIC FULL-HEIGHT APP CONTAINER ──
      Any page built on body.app-shell needs its main content wrapper to fill

@@ -226,7 +226,7 @@ body.ovh .history-table-wrap thead th { background: var(--surface); }
   body.ovh .tab-panel .detail-pane { container-type: size; }
   body.ovh .tab-panel .detail-pane .detail-card {
     --fit-overhead: 244px; /* header + label + note + paddings + grid gaps */
-    --gear: clamp(30px, min(calc((100cqh - var(--fit-overhead)) / 3 - 42px), calc((100cqw - 64px) / 3 - 34px)), 150px);
+    --gear: clamp(44px, min(calc((100cqh - var(--fit-overhead)) / 3 - 42px), calc((100cqw - 64px) / 3 - 34px)), 150px);
     /* 4 badges + 3 gaps (0.25 × badge) = 4.75 badges must fit beside one image */
     --spell: clamp(12px, calc((var(--gear) + 8px) / 4.75), 34px);
     padding: 20px 24px; gap: 14px;
