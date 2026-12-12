@@ -136,7 +136,12 @@ body.ovh #emoji-linking-app > .controls,
 body.ovh #spell-picker-app > .controls { padding-left: 28px; padding-right: 28px; }
 body.ovh #vod-list-view { padding-left: var(--ovh-gutter); padding-right: var(--ovh-gutter); }
 body.ovh #vod-list-view > .controls { padding-left: 0; padding-right: 0; }
+/* base.css hides button labels below 880px (icon-only buttons), but the
+   logged-out "Log in with Discord" button has no icon — keep its label. */
 @media (max-width: 880px) {
+  body.ovh #auth-control .btn .btn-label { display: inline; font-size: 0; }
+  body.ovh #auth-control .btn .btn-label::after { content: 'Log in'; font-size: 12.5px; }
+  body.ovh #auth-control .btn { width: auto; padding: 0 14px; }
   body.ovh #emoji-linking-app > .controls,
   body.ovh #spell-picker-app > .controls { padding-left: 16px; padding-right: 16px; }
 }

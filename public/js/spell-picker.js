@@ -54,7 +54,10 @@ function initials(name) {
   return window.spellIconInitials(name);
 }
 
-function wireSpellIcon(img, candidate) {
+// Must NOT be named wireSpellIcon: a top-level function declaration in a
+// plain script becomes a global and would overwrite spell-map.js's
+// window.wireSpellIcon, making this wrapper call itself forever.
+function wireSpellPickerIcon(img, candidate) {
   window.wireSpellIcon(img, candidate);
 }
 
@@ -126,7 +129,7 @@ function render() {
   list.querySelectorAll('.spell-option').forEach(btn => {
     btn.addEventListener('click', () => btn.classList.toggle('selected'));
     const candidate = JSON.parse(btn.dataset.candidate);
-    wireSpellIcon(btn.querySelector('[data-spell-icon]'), candidate);
+    wireSpellPickerIcon(btn.querySelector('[data-spell-icon]'), candidate);
   });
 }
 
