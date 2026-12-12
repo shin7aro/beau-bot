@@ -39,20 +39,30 @@ let splitsLoadingPromise = null;
 let cachedTotals = null;
 let totalsLoadingPromise = null;
 
+// A failed first load is never cached (the next call retries) — caching an
+// empty list/totals there would make the next save overwrite the real data.
+// Saves are best-effort with background retry, since the in-memory copy is
+// the source of truth while the process runs (see storage.js).
 async function loadSplits() {
   if (cachedSplits) return cachedSplits;
   if (!splitsLoadingPromise) {
-    splitsLoadingPromise = storage.loadJSON(SPLITS_REDIS_KEY, SPLITS_DB_PATH).then((data) => {
-      cachedSplits = Array.isArray(data.entries) ? data.entries : [];
-      return cachedSplits;
-    });
+    splitsLoadingPromise = storage
+      .loadJSON(SPLITS_REDIS_KEY, SPLITS_DB_PATH)
+      .then((data) => {
+        cachedSplits = Array.isArray(data.entries) ? data.entries : [];
+        return cachedSplits;
+      })
+      .catch((err) => {
+        splitsLoadingPromise = null;
+        throw err;
+      });
   }
   return splitsLoadingPromise;
 }
 
 async function saveSplits(entries) {
   cachedSplits = entries;
-  await storage.saveJSON(SPLITS_REDIS_KEY, SPLITS_DB_PATH, { entries });
+  await storage.saveJSONBestEffort(SPLITS_REDIS_KEY, SPLITS_DB_PATH, { entries });
 }
 
 function emptyTotals() {
@@ -69,22 +79,28 @@ function emptyTotals() {
 async function loadTotals() {
   if (cachedTotals) return cachedTotals;
   if (!totalsLoadingPromise) {
-    totalsLoadingPromise = storage.loadJSON(TOTALS_REDIS_KEY, TOTALS_DB_PATH).then((data) => {
-      const base = emptyTotals();
-      cachedTotals = {
-        ...base,
-        ...data,
-        perMember: (data && data.perMember) || {},
-      };
-      return cachedTotals;
-    });
+    totalsLoadingPromise = storage
+      .loadJSON(TOTALS_REDIS_KEY, TOTALS_DB_PATH)
+      .then((data) => {
+        const base = emptyTotals();
+        cachedTotals = {
+          ...base,
+          ...data,
+          perMember: (data && data.perMember) || {},
+        };
+        return cachedTotals;
+      })
+      .catch((err) => {
+        totalsLoadingPromise = null;
+        throw err;
+      });
   }
   return totalsLoadingPromise;
 }
 
 async function saveTotals(totals) {
   cachedTotals = totals;
-  await storage.saveJSON(TOTALS_REDIS_KEY, TOTALS_DB_PATH, totals);
+  await storage.saveJSONBestEffort(TOTALS_REDIS_KEY, TOTALS_DB_PATH, totals);
 }
 
 function round2(n) {

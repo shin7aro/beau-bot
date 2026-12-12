@@ -24,17 +24,27 @@ let loadingPromise = null;
 async function loadAnnouncements() {
   if (cached) return cached;
   if (!loadingPromise) {
-    loadingPromise = storage.loadJSON(REDIS_KEY, DB_PATH).then((data) => {
-      cached = data && typeof data === 'object' ? data : {};
-      return cached;
-    });
+    // A failed first load is never cached (the next call retries) — caching
+    // {} there would make the next save erase every stored announcement.
+    loadingPromise = storage
+      .loadJSON(REDIS_KEY, DB_PATH)
+      .then((data) => {
+        cached = data && typeof data === 'object' ? data : {};
+        return cached;
+      })
+      .catch((err) => {
+        loadingPromise = null;
+        throw err;
+      });
   }
   return loadingPromise;
 }
 
+// Best-effort with background retry — the announcement is already posted to
+// Discord by the time this runs, and the in-memory copy keeps the record.
 async function saveAnnouncements(all) {
   cached = all;
-  await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+  await storage.saveJSONBestEffort(REDIS_KEY, DB_PATH, all);
 }
 
 module.exports = { loadAnnouncements, saveAnnouncements };

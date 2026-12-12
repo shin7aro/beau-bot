@@ -32,19 +32,29 @@ function emptyDb() {
 async function loadDb() {
   if (cached) return cached;
   if (!loadingPromise) {
-    loadingPromise = storage.loadJSON(REDIS_KEY, DB_PATH).then((data) => {
-      cached = { ...emptyDb(), ...data };
-      cached.requests = cached.requests || {};
-      cached.reviews = cached.reviews || {};
-      return cached;
-    });
+    // A failed first load is never cached (the next call retries) — caching
+    // an empty db there would make the next save wipe every request/review.
+    loadingPromise = storage
+      .loadJSON(REDIS_KEY, DB_PATH)
+      .then((data) => {
+        cached = { ...emptyDb(), ...data };
+        cached.requests = cached.requests || {};
+        cached.reviews = cached.reviews || {};
+        return cached;
+      })
+      .catch((err) => {
+        loadingPromise = null;
+        throw err;
+      });
   }
   return loadingPromise;
 }
 
+// In-memory copy is the source of truth while the process runs, so a failed
+// write is retried in the background instead of breaking a live review.
 async function saveDb(db) {
   cached = db;
-  await storage.saveJSON(REDIS_KEY, DB_PATH, db);
+  await storage.saveJSONBestEffort(REDIS_KEY, DB_PATH, db);
 }
 
 function newId() {

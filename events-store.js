@@ -51,13 +51,23 @@ const EVENT_TYPE_EMOJI = { PVP: '⚔️', PVE: '🐉', Gank: '🗡️' };
 let cachedEvents = null;
 let loadingPromise = null;
 
+//
+// If that first load FAILS (Redis unreachable), nothing is cached — the
+// error is passed on and the next call tries again. Caching an empty object
+// there would make the next save overwrite every stored event with it.
 async function loadEvents() {
   if (cachedEvents) return cachedEvents;
   if (!loadingPromise) {
-    loadingPromise = storage.loadJSON(REDIS_KEY, DB_PATH).then((data) => {
-      cachedEvents = data;
-      return cachedEvents;
-    });
+    loadingPromise = storage
+      .loadJSON(REDIS_KEY, DB_PATH)
+      .then((data) => {
+        cachedEvents = data;
+        return cachedEvents;
+      })
+      .catch((err) => {
+        loadingPromise = null;
+        throw err;
+      });
   }
   return loadingPromise;
 }
@@ -80,9 +90,12 @@ function requestSync() {
   }
 }
 
+// The in-memory object is the source of truth while the process runs, so a
+// failed write is retried in the background (storage.saveJSONBestEffort)
+// instead of failing the Discord interaction / site request mid-way.
 async function saveEvents(events, opts = {}) {
   cachedEvents = events;
-  await storage.saveJSON(REDIS_KEY, DB_PATH, events);
+  await storage.saveJSONBestEffort(REDIS_KEY, DB_PATH, events);
   if (!opts.silent) requestSync();
 }
 

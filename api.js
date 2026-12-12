@@ -33,6 +33,30 @@ const announcementsStore = require('./announcements-store');
 const announcementRender = require('./announcement-render');
 
 const router = express.Router();
+
+// ── ASYNC ERROR SAFETY NET ──────────────────────────────────────────────
+// Express 4 doesn't catch a rejected promise from an async route handler —
+// the request just hangs with no response. Storage reads/writes now throw
+// when Redis can't be reached (instead of quietly pretending the data was
+// empty — see storage.js), so every handler registered below is wrapped to
+// pass any such error on to the JSON error handler at the bottom of this
+// file. Handlers that already catch their own errors are unaffected.
+function wrapAsync(fn) {
+  if (typeof fn !== 'function' || fn.length === 4) return fn; // leave error handlers alone
+  return function wrappedHandler(req, res, next) {
+    try {
+      const result = fn(req, res, next);
+      if (result && typeof result.then === 'function') result.catch(next);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+for (const method of ['get', 'post', 'put', 'delete', 'patch']) {
+  const original = router[method].bind(router);
+  router[method] = (routePath, ...handlers) => original(routePath, ...handlers.flat().map(wrapAsync));
+}
+
 router.use(cookieParser());
 router.use(express.json());
 router.use(auth.attachUser);
@@ -116,7 +140,12 @@ router.get('/auth/me', async (req, res) => {
       ...req.user,
       rosterAdmin: auth.isRosterAdmin(req.user),
       emojiAdmin: auth.isEmojiAdmin(req.user),
-      themeManager: await auth.isThemeManager(req.user),
+      // A roster read failure shouldn't make the whole site look logged
+      // out — just don't offer the theme switch until it can be checked.
+      themeManager: await auth.isThemeManager(req.user).catch((err) => {
+        console.error('auth/me: theme manager check failed', err);
+        return false;
+      }),
     },
   });
 });
@@ -2396,6 +2425,21 @@ router.delete('/api/announcements/:id', auth.requireEmojiAdmin, async (req, res)
     console.error(err);
     res.status(500).json({ error: 'Failed to delete the announcement.' });
   }
+});
+
+// Catches anything a route passed to next(err) — including storage
+// failures caught by wrapAsync above — and answers with a plain JSON error
+// instead of Express's default HTML error page (or a hung request).
+// eslint-disable-next-line no-unused-vars
+router.use((err, req, res, next) => {
+  console.error(`API error on ${req.method} ${req.originalUrl}:`, err);
+  if (res.headersSent) return;
+  const isStorage = err && err.name === 'StorageError';
+  res.status(isStorage ? 503 : 500).json({
+    error: isStorage
+      ? "The database didn't respond — try again in a moment."
+      : 'Something went wrong — please try again.',
+  });
 });
 
 router.setClient = setClient;

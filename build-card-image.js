@@ -133,7 +133,13 @@ async function renderBuildCard(build, buildKey) {
   const width = CELL_W * COLS;
   const height = CELL_H * ROWS;
   const tileBg = tileBackgroundSvg();
-  const buildSpells = buildKey ? await buildSpellStore.loadBuildSpells(buildKey) : {};
+  // Optional spell badges — render gear-only if storage can't be read right now.
+  const buildSpells = buildKey
+    ? await buildSpellStore.loadBuildSpells(buildKey).catch((err) => {
+        console.error('build-card-image: failed to load spell choices, rendering without them', err);
+        return {};
+      })
+    : {};
 
   // Collect every occupied cell first, then fetch + resize all icons in
   // parallel. Fetching them one at a time (the original approach) chained

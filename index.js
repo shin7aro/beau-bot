@@ -122,7 +122,14 @@ function spellSummaryForSlot(itemName, slotKey, buildSpells) {
 }
 
 async function buildAskBuildEmbed(build, buildKey) {
-  const buildSpells = buildKey ? await buildSpellStore.loadBuildSpells(buildKey) : {};
+  // Spell info is optional decoration — if storage can't be read right now,
+  // send the build without it rather than failing the whole reply.
+  const buildSpells = buildKey
+    ? await buildSpellStore.loadBuildSpells(buildKey).catch((err) => {
+        console.error('Ask a build: failed to load spell choices, sending without them', err);
+        return {};
+      })
+    : {};
   const slot = (name, slotKey) => (name ? `${name}${spellSummaryForSlot(name, slotKey, buildSpells)}` : '—');
   const emoji = weaponEmoji(build.weapon, itemMap.ITEM_MAP);
   const embed = new EmbedBuilder()
@@ -631,7 +638,16 @@ client.on(Events.InteractionCreate, async (interaction) => {
   if (interaction.isAutocomplete()) {
     const focused = interaction.options.getFocused(true);
     if (focused.name === 'comp') {
-      const saved = await comps.loadComps();
+      let saved;
+      try {
+        saved = await comps.loadComps();
+      } catch (err) {
+        // Storage reads throw now when Redis can't be reached (see
+        // storage.js) — just show no suggestions rather than an unhandled
+        // rejection.
+        console.error('Comp autocomplete: failed to load comps', err);
+        saved = {};
+      }
       const query = focused.value.toLowerCase();
       const choices = Object.entries(saved)
         .filter(([, c]) => c.label.toLowerCase().includes(query))
@@ -2147,8 +2163,22 @@ process.on('unhandledRejection', (err) => {
 });
 
 (async () => {
-  events = await loadEvents();
-  await require('./build-ping').init({ client, renderBuild: buildAskBuildEmbed });
+  // Don't let the bot log in (and start accepting sign-ups) until the real
+  // event list has loaded. loadEvents() throws if Redis can't be reached —
+  // starting on an empty list instead would make the first save overwrite
+  // every stored event. Keep retrying with a growing delay (capped at 1 min)
+  // until storage answers.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      events = await loadEvents();
+      await require('./build-ping').init({ client, renderBuild: buildAskBuildEmbed });
+      break;
+    } catch (err) {
+      const delayMs = Math.min(60 * 1000, 2000 * attempt);
+      console.error(`Startup: couldn't load events from storage (attempt ${attempt}), retrying in ${delayMs / 1000}s`, err);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
   try {
     await client.login(process.env.DISCORD_TOKEN);
   } catch (err) {

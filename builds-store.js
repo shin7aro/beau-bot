@@ -2,6 +2,11 @@
 // Shared storage for the War Ledger build lists, using the same
 // storage.js (Upstash Redis, JSON-blob-per-key) the bot already uses for
 // comps/events. Seeded once from builds-seed.json on first read.
+//
+// The "nothing saved yet → write the seed/defaults" branches below are only
+// reached when the key truly doesn't exist: storage.loadJSON throws when
+// Redis can't be read (it used to return {} there, which made a single
+// failed read on a public page view overwrite every build with the seed).
 
 const path = require('path');
 const fs = require('fs');
@@ -77,25 +82,28 @@ async function saveTab(tab, list) {
 // and when a category is created/reused (newValue = [], guarantees a
 // fresh id never inherits a previous category's leftover builds).
 //
-// storage.saveJSON never throws on a failed write (by design, so a
-// flaky save can't crash an in-progress request elsewhere) — which
-// previously meant a failed cleanup here was silent and permanent:
-// the category would vanish from the list while its old builds stayed
-// behind in Redis forever, ready to reappear the moment someone
-// recreated a category with the same name. This retries a few times
-// and actually reads the value back to confirm the write landed before
-// giving up, so "deleted" means deleted.
+// A failed cleanup here would otherwise be silent and permanent: the
+// category would vanish from the list while its old builds stayed behind
+// in Redis, ready to reappear the moment someone recreated a category with
+// the same name. So this retries a few times and reads the value back to
+// confirm the write landed before giving up, so "deleted" means deleted.
+// storage.loadJSON/saveJSON throw on failure (see storage.js) — a failed
+// attempt just counts as "didn't land" and the loop tries again.
 async function purgeOrResetCategoryBuilds(id, newValue, attempts = 3) {
   for (let i = 0; i < attempts; i++) {
-    const all = await loadAllBuilds();
-    if (newValue === undefined) delete all[id]; else all[id] = newValue;
-    await storage.saveJSON(REDIS_KEY, DB_PATH, all);
+    try {
+      const all = await loadAllBuilds();
+      if (newValue === undefined) delete all[id]; else all[id] = newValue;
+      await storage.saveJSON(REDIS_KEY, DB_PATH, all);
 
-    const verify = await storage.loadJSON(REDIS_KEY, DB_PATH);
-    const landed = newValue === undefined
-      ? !(id in verify)
-      : Array.isArray(verify[id]) && verify[id].length === newValue.length;
-    if (landed) return true;
+      const verify = await storage.loadJSON(REDIS_KEY, DB_PATH);
+      const landed = newValue === undefined
+        ? !(id in verify)
+        : Array.isArray(verify[id]) && verify[id].length === newValue.length;
+      if (landed) return true;
+    } catch (err) {
+      console.error(`builds-store: purge/reset attempt ${i + 1} for "${id}" failed`, err);
+    }
   }
   return false;
 }
