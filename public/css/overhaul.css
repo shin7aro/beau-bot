@@ -6,14 +6,11 @@
 
    Built only on the theme tokens base.css,
    theme-gilded.css ("new") and theme-xmas.css
-   ("xmas") already define, plus four new ones
-   per theme below:
+   ("xmas") already define, plus three new ones
+   per theme below (each theme's own background art is untouched):
      --ovh-panel  panel fill
      --ovh-blur   panel backdrop blur (none on Old)
      --ovh-glow   panel shadow / glow
-     --ovh-band   the theme's background art, shown
-                  as a faded band at the top of the
-                  page instead of full-page wallpaper
    Must load AFTER the theme files so equal-
    specificity rules here win.
 
@@ -29,10 +26,6 @@ body.ovh {
   --ovh-panel: rgba(30,23,48,0.92);
   --ovh-blur: none;
   --ovh-glow: 0 12px 28px -16px rgba(0,0,0,0.7);
-  --ovh-band: url('../assets/bg.jpg');
-  --ovh-wash: rgba(18,14,28,0.5);
-  --ovh-wash-2: rgba(18,14,28,0.78);
-  --ovh-glow-spot: transparent;
   --ovh-gutter: max(24px, calc((100% - 1200px) / 2));
   /* Old theme only: faint text lifted to pass 4.5:1 on its surfaces */
   --ink-faint: #948ab0;
@@ -41,41 +34,19 @@ html[data-theme="new"] body.ovh {
   --ovh-panel: rgba(20,16,10,0.55);
   --ovh-blur: blur(22px) saturate(160%);
   --ovh-glow: inset 0 1px 0 rgba(232,196,140,0.12), 0 10px 24px -14px rgba(0,0,0,0.6), 0 0 20px -12px rgba(240,181,61,0.35);
-  --ovh-wash: rgba(5,8,13,0.6);
-  --ovh-wash-2: rgba(5,8,13,0.84);
-  --ovh-glow-spot: rgba(240,181,61,0.18);
   --ink-faint: #a2946f;
 }
 html[data-theme="xmas"] body.ovh {
   --ovh-panel: rgba(11,32,51,0.55);
   --ovh-blur: blur(22px) saturate(160%);
   --ovh-glow: inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 24px -14px rgba(0,0,0,0.6), 0 0 20px -12px rgba(58,160,216,0.45);
-  --ovh-band: url('../assets/xmas-bg.jpg');
-  --ovh-wash: rgba(4,16,28,0.38);
-  --ovh-wash-2: rgba(4,16,28,0.72);
-  --ovh-glow-spot: rgba(58,160,216,0.16);
   --ink-faint: #8fb0cc;
 }
 
-/* ── 2. Background: art as a faded band at the top, solid below ── */
-body.ovh,
-html[data-theme="new"] body.ovh,
-html[data-theme="xmas"] body.ovh {
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(720px 360px at 12% 0%, var(--ovh-glow-spot), transparent 65%),
-    linear-gradient(180deg, var(--ovh-wash) 0, var(--ovh-wash-2) 240px, var(--bg) 560px),
-    var(--ovh-band);
-  background-size: 100% 100%, 100% 100%, 100% auto;
-  background-position: top center, top center, center top;
-  background-repeat: no-repeat;
-  background-attachment: scroll;
-}
-@media (max-width: 880px) {
-  body.ovh, html[data-theme="new"] body.ovh, html[data-theme="xmas"] body.ovh {
-    background-size: 100% 100%, 100% 100%, auto 520px;
-  }
-}
+/* ── 2. Background ──
+   Each theme's own full-page background art (base.css / theme-gilded.css /
+   theme-xmas.css) is left exactly as it is, so the art stays visible behind
+   every page; the panels below carry the readability. */
 
 /* ── 3. Header: clearer current-page marker ── */
 body.ovh .site-nav a.active { box-shadow: inset 0 -2px 0 var(--accent); border-radius: 7px 7px 0 0; }
