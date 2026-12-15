@@ -60,6 +60,7 @@ const api = {
   guildBattles: (offset = 0, limit = 50, guildId = GUILD_ID) =>
     get(`/battles?offset=${offset}&limit=${limit}&sort=recent&guildId=${encodeURIComponent(guildId)}`),
   battle: (battleId) => get(`/battles/${encodeURIComponent(battleId)}`),
+  event: (eventId) => get(`/events/${encodeURIComponent(eventId)}`, { retries: 1 }),
   battleEvents: (battleId, offset = 0, limit = 51) =>
     get(`/events/battle/${encodeURIComponent(battleId)}?offset=${offset}&limit=${limit}`),
 };

@@ -99,9 +99,6 @@
         <div class="kb-list" id="kb-list"></div>
         <button type="button" class="kb-chip kb-more" id="kb-more" hidden>Load older</button>
       </section>
-      <aside class="kb-side">
-        <section class="kb-panel" id="kb-detail" aria-live="polite"></section>
-      </aside>
     </div>
 
     <!-- BATTLEBOARD -->
@@ -131,6 +128,16 @@
     </div>
   </div>
 </main>
+
+<div class="kb-modal" id="kb-modal" hidden>
+  <div class="kb-modal-backdrop" data-close></div>
+  <div class="kb-modal-card" role="dialog" aria-modal="true" aria-labelledby="kb-modal-title">
+    <button type="button" class="kb-modal-close" id="kb-modal-close" data-close aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div id="kb-detail"></div>
+  </div>
+</div>
 
 <script src="js/theme.js"></script>
 <script src="js/ui.js"></script>

@@ -57,8 +57,7 @@
 
 /* layout */
 .kb-layout { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.kb-feed { flex: 999 1 640px; padding: 16px; }
-.kb-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; position: sticky; top: 84px; }
+.kb-feed { flex: 1 1 100%; padding: 16px; }
 
 /* feed rows */
 .kb-list { display: flex; flex-direction: column; gap: 4px; }
@@ -105,8 +104,38 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
 
 /* side panels */
 .kb-helpers .is-ours { font-weight: 700; color: var(--ink); }
-.kb-detail-sides { display: flex; flex-wrap: wrap; gap: 16px; }
-.kb-detail-side { flex: 1 1 140px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kb-detail-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.kb-detail-side { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.kb-detail-side:last-child { align-items: flex-end; text-align: right; }
+.kb-detail-name { font-size: 17px; color: var(--ink); }
+.kb-detail-arrow { align-self: center; color: var(--ink-faint); }
+.kb-detail-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-right: 48px; margin-bottom: 6px; }
+.kb-kind-kill { color: var(--healer); }
+.kb-kind-death { color: var(--dps); }
+.kb-kind-assist { color: var(--tank); }
+.kb-participants { margin: 0; font-size: 14px; color: var(--ink-dim); line-height: 1.5; }
+.kb-participants .is-ours { color: var(--ink); font-weight: 700; }
+.kb-inventory { display: grid; grid-template-columns: repeat(auto-fill, 46px); gap: 5px; margin-bottom: 6px; }
+.kb-count {
+  position: absolute; left: 2px; top: 1px; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 600;
+  color: var(--ink); background: rgba(0, 0, 0, 0.55); border-radius: 4px; padding: 0 3px;
+}
+
+/* detail pop-up */
+.kb-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 72px 16px 24px; overflow-y: auto; }
+.kb-modal[hidden] { display: none; }
+.kb-modal-backdrop { position: fixed; inset: 0; background: rgba(5, 6, 12, 0.66); backdrop-filter: blur(3px); }
+.kb-modal-card {
+  position: relative; width: min(660px, 100%); background: var(--surface); border: 1px solid var(--line-2); border-radius: 18px;
+  padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.kb-modal-close {
+  position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--ink-dim); display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.kb-modal-close:hover { color: var(--ink); }
+.kb-modal-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.kb-modal-open { overflow: hidden; }
 .kb-gear { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; margin-top: 6px; }
 .kb-mount { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-dim); margin-top: 5px; }
 .kb-helpers { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; align-items: baseline; }
@@ -136,7 +165,6 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
 .kb-our-player span { color: var(--ink-dim); }
 
 @media (max-width: 900px) {
-  .kb-side { position: static; }
 }
 @media (max-width: 700px) {
   .kb-wrap { padding: 4px 12px 32px; }
@@ -149,4 +177,12 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
   .kb-row .kb-tile { --s: 36px !important; }
   .kb-meta { display: none; }
   .kb-with { grid-column: 1 / -1; margin-top: 0; }
+  .kb-modal { padding: 12px 8px; }
+  .kb-modal-card { padding: 16px 14px 18px; }
+  .kb-detail-sides { gap: 8px; }
+  .kb-detail-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .kb-detail-arrow { display: none; }
+  .kb-mount > span:not(.kb-tile) { display: none; }
+  .kb-gear { grid-template-columns: repeat(3, 40px); gap: 4px; }
+  .kb-detail-sides .kb-tile, .kb-mount .kb-tile { --s: 40px !important; }
 }

@@ -90,12 +90,12 @@ function parseItem(gear) {
 function prettyId(base) {
   return base.replace(/^(MAIN|2H|OFF|HEAD|ARMOR|SHOES|BAG|CAPE|MOUNT|POTION|MEAL)_/, '').toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
-function itemTile(gear, label, size = 44) {
+function itemTile(gear, label, size = 44, count = 0) {
   const it = parseItem(gear);
   if (!it) return `<span class="kb-tile is-empty" style="--s:${size}px" title="${esc(label)}: empty"><span>${esc(label)}</span></span>`;
   return `<span class="kb-tile" style="--s:${size}px" title="${esc(it.name)} ${esc(it.tier)}">
     <img src="https://render.albiononline.com/v1/item/${encodeURIComponent(it.type)}.png?quality=${it.quality}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">
-    ${it.tier ? `<span class="kb-tier">${esc(it.tier)}</span>` : ''}</span>`;
+    ${it.tier ? `<span class="kb-tier">${esc(it.tier)}</span>` : ''}${count > 1 ? `<span class="kb-count">${count}</span>` : ''}</span>`;
 }
 
 /* ---------- header stats ---------- */
@@ -186,38 +186,84 @@ function currentKillId() {
   return m ? m[1] : null;
 }
 
+let modalReturnFocus = null;
+function openModal() {
+  const m = $('kb-modal');
+  if (m.hidden) {
+    modalReturnFocus = document.activeElement;
+    m.hidden = false;
+    document.body.classList.add('kb-modal-open');
+    $('kb-modal-close').focus();
+  }
+}
+function closeModal() {
+  const m = $('kb-modal');
+  if (m.hidden) return;
+  m.hidden = true;
+  document.body.classList.remove('kb-modal-open');
+  if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
+}
+// Closing goes back to the plain feed address without adding a history entry.
+function dismissDetail() {
+  history.replaceState(null, '', '#kills');
+  route();
+}
+
+const KIND_LABEL = { kill: 'Kill', death: 'Death', assist: 'Assist' };
+const PARTICIPANTS_SHOWN = 5;
+
+function detailSide(p, role) {
+  return `<div class="kb-detail-side">
+    <span class="kb-kicker">${role}</span>
+    <strong class="kb-detail-name">${esc(p.name)}</strong>
+    <span class="kb-guild">${esc(p.guild || 'No guild')}${p.alliance ? ` [${esc(p.alliance)}]` : ''} · IP <span class="num">${fmtNum(p.ip)}</span></span>
+    ${gearGrid(p)}
+  </div>`;
+}
+
+function participantsLine(e) {
+  const helpers = (e.helpers || []).slice().sort((a, b) => (b.damage + b.healing) - (a.damage + a.healing));
+  if (!helpers.length) return '<p class="kb-empty-sm">No one else took part.</p>';
+  const shown = helpers.slice(0, PARTICIPANTS_SHOWN);
+  const more = Math.max(helpers.length, (e.players || 1) - 1) - shown.length;
+  return `<p class="kb-participants">${shown.map((h) => `<span${h.ours || h.guild === 'Rise Of Dahalo' ? ' class="is-ours"' : ''}>${esc(h.name)}</span>`).join(', ')}${more > 0 ? ` <span class="kb-guild">+${more} more</span>` : ''}</p>`;
+}
+
+function inventoryGrid(items) {
+  if (items === null || items === undefined) return '<p class="kb-empty-sm">Albion\'s servers didn\'t send the inventory. Close this and open it again in a minute.</p>';
+  if (!items.length) return '<p class="kb-empty-sm">Empty inventory.</p>';
+  return `<div class="kb-inventory">${items.map((s) => {
+    const [type, quality, count] = String(s).split(':');
+    return itemTile(`${type}:${quality}`, 'Item', 46, Number(count) || 1);
+  }).join('')}</div>`;
+}
+
 async function renderDetail() {
   const el = $('kb-detail');
   const id = currentKillId();
-  if (!id) {
-    el.innerHTML = '<h2 class="kb-h2">Kill detail</h2><p class="kb-empty-sm">Pick a kill or death to see both players\' full gear.</p>';
-    return;
-  }
-  el.innerHTML = '<h2 class="kb-h2">Kill detail</h2><p class="kb-empty-sm">Loading…</p>';
+  if (!id) { closeModal(); return; }
+  openModal();
+  el.innerHTML = '<h2 class="kb-h2" id="kb-modal-title">Loading…</h2>';
   try {
     const e = await api(`/api/killboard/events/${encodeURIComponent(id)}`);
     if (currentKillId() !== id) return;
     el.innerHTML = `
-      <h2 class="kb-h2">${({ kill: 'Our kill', death: 'Our death', assist: 'Our assist' })[e.kind] || 'Kill'}</h2>
-      <div class="kb-detail-sides">
-        <div class="kb-detail-side">
-          <strong>${esc(e.killer.name)}</strong>
-          <span class="kb-guild">${esc(e.killer.guild || 'No guild')} · IP <span class="num">${fmtNum(e.killer.ip)}</span></span>
-          ${gearGrid(e.killer)}
-        </div>
-        <div class="kb-detail-side">
-          <strong>${esc(e.victim.name)}</strong>
-          <span class="kb-guild">${esc(e.victim.guild || 'No guild')} · IP <span class="num">${fmtNum(e.victim.ip)}</span></span>
-          ${gearGrid(e.victim)}
-        </div>
+      <div class="kb-detail-head">
+        <h2 class="kb-h2 kb-h2-lg kb-kind-${e.kind}" id="kb-modal-title">${KIND_LABEL[e.kind] || 'Kill'}</h2>
+        <span class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame</span>
       </div>
-      <p class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame · ${plural(e.players, 'player')} involved</p>
-      ${e.helpers && e.helpers.length ? `<div class="kb-helpers"><span class="kb-kicker">Helped</span>${e.helpers.map((h) => `<span${h.ours || h.guild === 'Rise Of Dahalo' ? ' class="is-ours"' : ''}>${esc(h.name)}${h.guild ? ` <span class="kb-guild">(${esc(h.guild)})</span>` : ''}</span>`).join('')}</div>` : ''}
+      <div class="kb-detail-sides">
+        ${detailSide(e.killer, 'Killer')}
+        <span class="kb-detail-arrow kb-kind-${e.kind}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        ${detailSide(e.victim, 'Victim')}
+      </div>
+      <h3 class="kb-h3">Participants</h3>
+      ${participantsLine(e)}
+      <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
+      ${inventoryGrid(e.inventory)}
       ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
-    // On phones the detail sits under the long feed, so bring it into view.
-    if (window.matchMedia('(max-width: 900px)').matches) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
-    el.innerHTML = `<h2 class="kb-h2">Kill detail</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
+    el.innerHTML = `<h2 class="kb-h2" id="kb-modal-title">Couldn't open this kill</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }
 }
 
@@ -324,6 +370,7 @@ function route() {
   $('kb-tab-kills').setAttribute('aria-selected', String(view === 'kills'));
   $('kb-tab-battles').setAttribute('aria-selected', String(view === 'battles'));
   if (view === 'battles') {
+    closeModal();
     if (!battlesLoaded) { battlesLoaded = true; loadBattles(); } else renderBattles();
     renderReport();
   } else {
@@ -365,6 +412,10 @@ async function init() {
     if (row && !e.target.closest('a')) location.hash = `#battle-${row.dataset.battle}`;
   });
   window.addEventListener('hashchange', route);
+  document.querySelectorAll('#kb-modal [data-close]').forEach((b) => b.addEventListener('click', dismissDetail));
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('kb-modal').hidden) dismissDetail();
+  });
 
   await loadEvents();
   route();

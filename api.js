@@ -35,6 +35,7 @@ const giveawayStore = require('./giveaway-store');
 const giveawayRender = require('./giveaway-render');
 const giveawayLive = require('./giveaway-live');
 const killboardStore = require('./killboard-store');
+const albion = require('./albion-api');
 const killboardBattles = require('./killboard-battles');
 
 const router = express.Router();
@@ -2094,8 +2095,29 @@ router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req,
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
-  res.json(ev);
+  // The victim's inventory isn't stored (it would make every saved kill
+  // several times bigger); it's read from Albion when a kill is opened.
+  let inventory = null;
+  try {
+    inventory = await kbVictimInventory(ev.id);
+  } catch (err) {
+    // shown as "couldn't load" on the page
+  }
+  res.json({ ...ev, inventory });
 });
+
+const kbInventoryCache = new Map(); // eventId -> ["TYPE:QUALITY:COUNT", …]
+async function kbVictimInventory(eventId) {
+  const key = String(eventId);
+  if (kbInventoryCache.has(key)) return kbInventoryCache.get(key);
+  const raw = await albion.event(eventId);
+  const items = ((raw && raw.Victim && raw.Victim.Inventory) || [])
+    .filter((it) => it && it.Type)
+    .map((it) => `${it.Type}:${it.Quality || 0}:${it.Count || 1}`);
+  kbInventoryCache.set(key, items);
+  if (kbInventoryCache.size > 300) kbInventoryCache.delete(kbInventoryCache.keys().next().value);
+  return items;
+}
 
 router.get('/api/killboard/battles', auth.requireKillboardAccess, async (req, res) => {
   try {
