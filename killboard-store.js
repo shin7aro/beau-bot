@@ -7,27 +7,37 @@
 // fills this store from the guild-kills feed, the server-wide feed (deaths)
 // and members' death lists, and the page only ever reads from here.
 //
-// Two Redis keys, both cached in memory:
-//   killboard       { events: [compactEvent…] newest first, capped } —
-//                   ~1 KB per event, so capped (MAX_EVENTS / MAX_AGE_DAYS)
-//                   and only written when new events arrive;
-//   killboard_meta  { guild: {…lifetime stats}, guildFetchedAt, sweep } —
-//                   small, written every few minutes at most.
+// Stored in Redis, all cached in memory:
+//   killboard:day:YYYY-MM-DD  { events: [compactEvent…] } — one key per UTC
+//                   day (~1 KB per event). Only the days that got new
+//                   events are rewritten, and each write stays small: a
+//                   single blob of every event grew past what Upstash
+//                   accepts in one request, its saves failed, and a restart
+//                   then lost everything since the last save that landed.
+//   killboard_meta  { guild: {…lifetime stats}, guildFetchedAt, sweep,
+//                   days: [list of day keys in use] } — small.
+//   killboard       the old single blob; read once to move its events into
+//                   day keys, then deleted.
+// Events older than MAX_AGE_DAYS are dropped (their day key is deleted).
 // Poll status (lastPollAt, lastFeedEventId, lastPollError) stays in memory
-// only, so the once-a-minute poll doesn't rewrite anything when nothing
-// changed.
+// only, so the poll doesn't rewrite anything when nothing changed.
 // ──────────────────────────────────────────────────────────────────────
 
 const path = require('path');
 const storage = require('./storage');
 
-const REDIS_KEY = 'killboard';
+const LEGACY_KEY = 'killboard';
+const LEGACY_PATH = path.join(__dirname, 'killboard.json'); // local fallback paths only
 const META_KEY = 'killboard_meta';
-const DB_PATH = path.join(__dirname, 'killboard.json'); // local fallback paths only
 const META_PATH = path.join(__dirname, 'killboard-meta.json');
-const META_FIELDS = ['guild', 'guildFetchedAt', 'sweep'];
-const MAX_EVENTS = 700;
+const DAY_PREFIX = 'killboard:day:';
+const META_FIELDS = ['guild', 'guildFetchedAt', 'sweep', 'days'];
 const MAX_AGE_DAYS = 45;
+const MAX_EVENTS = 20000; // safety net only; the age limit is what trims
+
+function dayOf(ts) { return new Date(ts).toISOString().slice(0, 10); }
+function dayKey(day) { return DAY_PREFIX + day; }
+function dayPath(day) { return path.join(__dirname, `killboard-day-${day}.json`); }
 
 // Albion equipment slot → our short key. Gear is stored as "TYPE:QUALITY".
 const SLOTS = {
@@ -39,35 +49,59 @@ let state = null;
 let loading = null;
 
 function emptyState() {
-  return { events: [], guild: null, guildFetchedAt: null, sweep: {}, lastPollAt: null, lastFeedEventId: 0, lastPollError: null };
+  return { events: [], guild: null, guildFetchedAt: null, sweep: {}, days: [], lastPollAt: null, lastFeedEventId: 0, lastPollError: null };
+}
+
+function sortEvents(events) {
+  return events.sort((a, b) => b.ts - a.ts || b.id - a.id);
 }
 
 async function load() {
   if (state) return state;
   if (!loading) {
     loading = (async () => {
-      const [data, meta] = await Promise.all([
-        storage.loadJSON(REDIS_KEY, DB_PATH),
-        storage.loadJSON(META_KEY, META_PATH),
-      ]);
+      const meta = await storage.loadJSON(META_KEY, META_PATH);
       const next = emptyState();
-      if (data && Array.isArray(data.events)) next.events = data.events;
       for (const f of META_FIELDS) if (meta && meta[f] !== undefined) next[f] = meta[f];
+      if (!Array.isArray(next.days)) next.days = [];
+
+      if (!meta || !Array.isArray(meta.days)) {
+        // First start on day keys: move the old single blob over.
+        const legacy = await storage.loadJSON(LEGACY_KEY, LEGACY_PATH);
+        next.events = sortEvents(Array.isArray(legacy && legacy.events) ? legacy.events : []);
+        next.needsSweep = true; // re-read members' deaths the old blob may have lost
+        state = next;
+        const days = [...new Set(state.events.map((e) => dayOf(e.ts)))];
+        await Promise.all(days.map((d) => saveDay(d)));
+        state.days = days.sort();
+        await storage.saveJSON(META_KEY, META_PATH, metaValue());
+        storage.deleteJSONBestEffort(LEGACY_KEY, LEGACY_PATH);
+        console.log(`Killboard: moved ${state.events.length} events into ${days.length} day keys`);
+        return state;
+      }
+
+      const blobs = await Promise.all(next.days.map((d) => storage.loadJSON(dayKey(d), dayPath(d))));
+      next.events = sortEvents(blobs.flatMap((b) => (b && Array.isArray(b.events) ? b.events : [])));
       state = next;
       return state;
-    })().catch((err) => { loading = null; throw err; });
+    })().catch((err) => { loading = null; state = null; throw err; });
   }
   return loading;
 }
 
-function save() {
-  return storage.saveJSONBestEffort(REDIS_KEY, DB_PATH, { events: state.events });
+function saveDay(day) {
+  const events = state.events.filter((e) => dayOf(e.ts) === day);
+  return storage.saveJSONBestEffort(dayKey(day), dayPath(day), { events });
+}
+
+function metaValue() {
+  const meta = {};
+  for (const f of META_FIELDS) meta[f] = state[f];
+  return meta;
 }
 
 function saveMeta() {
-  const meta = {};
-  for (const f of META_FIELDS) meta[f] = state[f];
-  return storage.saveJSONBestEffort(META_KEY, META_PATH, meta);
+  return storage.saveJSONBestEffort(META_KEY, META_PATH, metaValue());
 }
 
 function compactGear(equipment) {
@@ -118,26 +152,34 @@ function compactEvent(e, guildId) {
   };
 }
 
-// Adds any new events (by EventId), keeps newest first, trims to the caps.
-// Returns how many were new. Saves only when something changed.
+// Adds any new events (by EventId), keeps newest first, drops old days.
+// Returns how many were new. Saves only the days that changed.
 async function addEvents(rawEvents, guildId) {
   await load();
   const known = new Set(state.events.map((e) => e.id));
+  const cutoff = Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+  const changedDays = new Set();
   let added = 0;
   for (const raw of rawEvents || []) {
     const ev = compactEvent(raw, guildId);
-    if (!ev || known.has(ev.id)) continue;
+    if (!ev || known.has(ev.id) || ev.ts < cutoff) continue;
     known.add(ev.id);
     state.events.push(ev);
+    changedDays.add(dayOf(ev.ts));
     added += 1;
   }
-  if (added) {
-    const cutoff = Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
-    state.events = state.events
-      .filter((e) => e.ts >= cutoff)
-      .sort((a, b) => b.ts - a.ts || b.id - a.id)
-      .slice(0, MAX_EVENTS);
-    save();
+  if (!added) return 0;
+
+  sortEvents(state.events);
+  state.events = state.events.filter((e) => e.ts >= cutoff).slice(0, MAX_EVENTS);
+  const liveDays = new Set(state.events.map((e) => dayOf(e.ts)));
+  for (const d of changedDays) if (liveDays.has(d)) saveDay(d);
+  const dropped = state.days.filter((d) => !liveDays.has(d));
+  for (const d of dropped) storage.deleteJSONBestEffort(dayKey(d), dayPath(d));
+  const days = [...liveDays].sort();
+  if (days.join() !== state.days.join()) {
+    state.days = days;
+    saveMeta();
   }
   return added;
 }
@@ -154,4 +196,4 @@ async function getState() {
   return load();
 }
 
-module.exports = { load, getState, addEvents, setMeta, compactEvent, SLOTS, MAX_EVENTS, MAX_AGE_DAYS };
+module.exports = { load, getState, addEvents, setMeta, compactEvent, SLOTS, MAX_EVENTS, MAX_AGE_DAYS, _reset: () => { state = null; loading = null; } };

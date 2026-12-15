@@ -181,6 +181,35 @@ function saveJSONBestEffort(key, localPath, value) {
   return enqueueWrite(key, () => flushLatest(key));
 }
 
+// Removes a key (or its local fallback file). Queued behind any pending
+// write to the same key, and drops a pending best-effort value for it.
+// Never throws: a key that couldn't be deleted is only wasted space.
+function deleteJSONBestEffort(key, localPath) {
+  latestValues.delete(key);
+  return enqueueWrite(key, async () => {
+    try {
+      if (REDIS_ENABLED) {
+        await withRetries(`delete "${key}"`, async () => {
+          const res = await fetch(UPSTASH_URL, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(['DEL', key]),
+          });
+          if (!res.ok) throw new Error(`Upstash DEL ${key} -> HTTP ${res.status}`);
+          const data = await res.json();
+          if (data.error) throw new Error(`Upstash DEL ${key} -> ${data.error}`);
+        });
+      } else if (localPath && fs.existsSync(localPath)) {
+        fs.unlinkSync(localPath);
+      }
+      return true;
+    } catch (err) {
+      console.error(`storage: failed to delete "${key}"`, err);
+      return false;
+    }
+  });
+}
+
 // ── Per-key locks for read-modify-write ──────────────────────────────────
 // Stores that aren't cached in memory (comps, roster, build lists, the
 // activity log, …) update a key by loading the whole blob, changing one
@@ -232,4 +261,4 @@ async function updateJSON(key, localPath, mutate) {
   });
 }
 
-module.exports = { loadJSON, saveJSON, saveJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };
+module.exports = { loadJSON, saveJSON, saveJSONBestEffort, deleteJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };

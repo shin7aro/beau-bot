@@ -2,13 +2,13 @@
 // ──────────────────────────────────────────────────────────────────────
 // Keeps killboard-store.js filled from Albion's official API.
 //
-// Every minute (tick):
+// Every 30 seconds (tick):
 //   - the guild's own kill list (one page of 51) — catches every kill;
 //   - the server-wide kill feed, newest first, a few pages back until it
 //     reaches events already seen — this is the only near-real-time way
 //     to see the guild's *deaths*, since the API has no guild-deaths list;
 //   - the guild's lifetime stats, every 10 minutes.
-// Every 6 hours (and once right after start if it never ran), a slow
+// Every 2 hours (and right after start if the last one never finished), a slow
 // sweep asks for each member's recent deaths, one member every 2 seconds,
 // to fill anything the feed missed at busy times (and to backfill deaths
 // from before the killboard existed).
@@ -19,10 +19,10 @@
 const albion = require('./albion-api');
 const store = require('./killboard-store');
 
-const TICK_MS = 60 * 1000;
-const FEED_MAX_PAGES = 6;
+const TICK_MS = 30 * 1000;
+const FEED_MAX_PAGES = 8; // the server-wide feed moves fast at EU prime time
 const GUILD_STATS_EVERY_MS = 10 * 60 * 1000;
-const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
+const SWEEP_EVERY_MS = 2 * 60 * 60 * 1000;
 const SWEEP_GAP_MS = 2000;
 
 let timer = null;
@@ -126,10 +126,14 @@ async function sweepMembers() {
 
 async function maybeSweep() {
   try {
-    const { sweep } = await store.getState();
+    const st = await store.getState();
+    const { sweep } = st;
     // Also re-run a sweep that a restart cut short (started but never finished).
     const unfinished = sweep && sweep.lastRunAt && (!sweep.lastDoneAt || sweep.lastDoneAt < sweep.lastRunAt);
-    if (!sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) sweepMembers();
+    if (st.needsSweep || !sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) {
+      st.needsSweep = false;
+      sweepMembers();
+    }
   } catch {
     // store unreachable — next tick tries again
   }

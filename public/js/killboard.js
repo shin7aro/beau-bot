@@ -157,7 +157,7 @@ function renderEvents() {
   const list = $('kb-list');
   if (!kb.events.length) {
     const s = kb.summary || {};
-    list.innerHTML = `<p class="kb-empty">${s.stored ? 'Nothing matches these filters.' : "No kills saved yet. The server checks Albion's feed every minute, so they'll start showing up shortly."}</p>`;
+    list.innerHTML = `<p class="kb-empty">${s.stored ? 'Nothing matches these filters.' : "No kills saved yet. The server checks Albion's feed every 30 seconds, so they'll start showing up shortly."}</p>`;
   } else {
     const openId = currentKillId();
     list.innerHTML = kb.events.map((e) => `
