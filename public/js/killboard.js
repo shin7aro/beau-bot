@@ -230,7 +230,6 @@ function participantsLine(e) {
 }
 
 function inventoryGrid(items) {
-  if (items === null || items === undefined) return '<p class="kb-empty-sm">Albion\'s servers didn\'t send the inventory. Close this and open it again in a minute.</p>';
   if (!items.length) return '<p class="kb-empty-sm">Empty inventory.</p>';
   return `<div class="kb-inventory">${items.map((s) => {
     const [type, quality, count] = String(s).split(':');
@@ -260,8 +259,14 @@ async function renderDetail() {
       <h3 class="kb-h3">Participants</h3>
       ${participantsLine(e)}
       <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
-      ${inventoryGrid(e.inventory)}
+      <div id="kb-inv"><p class="kb-empty-sm">Loading from Albion…</p></div>
       ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
+    try {
+      const inv = await api(`/api/killboard/events/${encodeURIComponent(id)}/inventory`);
+      if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = inventoryGrid(inv.items);
+    } catch (err) {
+      if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = `<p class="kb-empty-sm">${esc(err.message)}</p>`;
+    }
   } catch (err) {
     el.innerHTML = `<h2 class="kb-h2" id="kb-modal-title">Couldn't open this kill</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }

@@ -2095,15 +2095,21 @@ router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req,
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
-  // The victim's inventory isn't stored (it would make every saved kill
-  // several times bigger); it's read from Albion when a kill is opened.
-  let inventory = null;
+  res.json(ev);
+});
+
+// The victim's inventory isn't stored (it would make every saved kill
+// several times bigger); it's read from Albion when a kill is opened, as a
+// separate request so the rest of the pop-up doesn't wait for it.
+router.get('/api/killboard/events/:id/inventory', auth.requireKillboardAccess, async (req, res) => {
+  const s = await killboardStore.getState();
+  const ev = s.events.find((e) => String(e.id) === String(req.params.id));
+  if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
   try {
-    inventory = await kbVictimInventory(ev.id);
+    res.json({ items: await kbVictimInventory(ev.id) });
   } catch (err) {
-    // shown as "couldn't load" on the page
+    res.status(503).json({ error: "Albion's servers didn't send the inventory. Close this and open it again in a minute." });
   }
-  res.json({ ...ev, inventory });
 });
 
 const kbInventoryCache = new Map(); // eventId -> ["TYPE:QUALITY:COUNT", …]
