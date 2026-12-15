@@ -181,6 +181,25 @@ function saveJSONBestEffort(key, localPath, value) {
   return enqueueWrite(key, () => flushLatest(key));
 }
 
+// Reads a key through the command endpoint (POST ["GET", key]) instead of
+// the /get/<key> path, for key names with characters a URL path may not
+// carry through intact (e.g. ":"). Same result shape as loadJSON.
+async function loadJSONByCommand(key, localPath) {
+  if (!REDIS_ENABLED) return loadJSON(key, localPath);
+  return withRetries(`load "${key}"`, async () => {
+    const res = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['GET', key]),
+    });
+    if (!res.ok) throw new Error(`Upstash GET ${key} -> HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.error) throw new Error(`Upstash GET ${key} -> ${data.error}`);
+    if (data.result === null || data.result === undefined) return {};
+    return parseStored(data.result, `Redis key "${key}"`);
+  });
+}
+
 // Removes a key (or its local fallback file). Queued behind any pending
 // write to the same key, and drops a pending best-effort value for it.
 // Never throws: a key that couldn't be deleted is only wasted space.
@@ -261,4 +280,4 @@ async function updateJSON(key, localPath, mutate) {
   });
 }
 
-module.exports = { loadJSON, saveJSON, saveJSONBestEffort, deleteJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };
+module.exports = { loadJSON, loadJSONByCommand, saveJSON, saveJSONBestEffort, deleteJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };

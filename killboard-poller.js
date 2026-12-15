@@ -27,7 +27,7 @@ const SWEEP_GAP_MS = 2000;
 const SWEEP_KILL_PAGES = 10; // up to ~500 older guild kills
 // Bump when the sweep starts reading something new, so it runs once right
 // after the deploy instead of waiting for its next slot.
-const SWEEP_VERSION = 2;
+const SWEEP_VERSION = 3;
 
 let timer = null;
 let ticking = false;

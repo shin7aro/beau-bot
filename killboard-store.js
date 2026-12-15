@@ -8,7 +8,7 @@
 // and members' death lists, and the page only ever reads from here.
 //
 // Stored in Redis, all cached in memory:
-//   killboard:day:YYYY-MM-DD  { events: [compactEvent…] } — one key per UTC
+//   killboard_day_YYYY-MM-DD  { events: [compactEvent…] } — one key per UTC
 //                   day (~1 KB per event). Only the days that got new
 //                   events are rewritten, and each write stays small: a
 //                   single blob of every event grew past what Upstash
@@ -30,7 +30,8 @@ const LEGACY_KEY = 'killboard';
 const LEGACY_PATH = path.join(__dirname, 'killboard.json'); // local fallback paths only
 const META_KEY = 'killboard_meta';
 const META_PATH = path.join(__dirname, 'killboard-meta.json');
-const DAY_PREFIX = 'killboard:day:';
+const DAY_PREFIX = 'killboard_day_';
+const OLD_DAY_PREFIX = 'killboard:day:'; // first day keys; their reads didn't survive URL encoding
 const META_FIELDS = ['guild', 'guildFetchedAt', 'sweep', 'days'];
 const MAX_AGE_DAYS = 45;
 const MAX_EVENTS = 20000; // safety net only; the age limit is what trims
@@ -76,15 +77,28 @@ async function load() {
         storage.loadJSON(LEGACY_KEY, LEGACY_PATH),
         ...days.map((d) => storage.loadJSON(dayKey(d), dayPath(d))),
       ]);
+      // Earlier "killboard:day:…" keys, read through the command endpoint;
+      // whatever they hold is moved to the new keys below, then removed.
+      const oldBlobs = storage.REDIS_ENABLED
+        ? await Promise.all(days.map((d) => storage.loadJSONByCommand(OLD_DAY_PREFIX + d).catch(() => ({}))))
+        : [];
+      const oldDays = days.filter((d, i) => oldBlobs[i] && Array.isArray(oldBlobs[i].events));
       const byId = new Map();
       for (const b of blobs) for (const e of (b && Array.isArray(b.events) ? b.events : [])) byId.set(e.id, e);
       const legacyEvents = legacy && Array.isArray(legacy.events) ? legacy.events : [];
       let moved = 0;
       for (const e of legacyEvents) if (!byId.has(e.id)) { byId.set(e.id, e); moved += 1; }
+      for (const b of oldBlobs) for (const e of (b && Array.isArray(b.events) ? b.events : [])) if (!byId.has(e.id)) { byId.set(e.id, e); moved += 1; }
       next.events = sortEvents([...byId.values()]);
       next.days = [...new Set(next.events.map((e) => dayOf(e.ts)))].sort();
       state = next;
 
+      if (oldDays.length) {
+        await Promise.all(oldDays.map((d) => saveDay(d)));
+        for (const d of oldDays) storage.deleteJSONBestEffort(OLD_DAY_PREFIX + d);
+        state.needsSweep = true;
+        console.log(`Killboard: moved ${oldDays.length} days from the old day keys`);
+      }
       if (legacy && legacy.events) {
         // The old single blob: fold it into day keys once, then remove it,
         // and have the next sweep re-read anything it may have lost.
