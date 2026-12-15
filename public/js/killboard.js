@@ -167,7 +167,7 @@ function renderEvents() {
         ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
         <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
         ${sideHtml(e.victim, 'r')}
-        <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span><span>kill fame</span></span>
+        <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span><span>kill fame</span>${e.lost ? `<span class="kb-silver" title="Estimated market value of everything ${esc(e.victim.name)} lost">≈ ${fmtBig(e.lost)} silver</span>` : ''}</span>
         ${e.kind === 'assist' ? killedByLine(e) : assistLine(e.assists)}
       </a>`).join('');
   }
@@ -179,7 +179,8 @@ const GEAR_GRID = [['bag', 'Bag'], ['head', 'Head'], ['cape', 'Cape'], ['main', 
 // 3×3 like the game's equipment screen, with the mount centred under the shoes.
 function gearGrid(p) {
   const gear = p.gear || {};
-  return `<div class="kb-gear">${GEAR_GRID.map(([k, l]) => itemTile(gear[k], l, 46)).join('')}${gear.mount ? `<span class="kb-gear-mount">${itemTile(gear.mount, 'Mount', 46)}</span>` : ''}</div>`;
+  const stack = (g) => (g ? Number(String(g).split(':')[2]) || 0 : 0);
+  return `<div class="kb-gear">${GEAR_GRID.map(([k, l]) => itemTile(gear[k], l, 46, stack(gear[k]))).join('')}${gear.mount ? `<span class="kb-gear-mount">${itemTile(gear.mount, 'Mount', 46)}</span>` : ''}</div>`;
 }
 
 // On an assist, the member shown in the killer's place (most damage, or
@@ -264,7 +265,7 @@ async function renderDetail() {
     el.innerHTML = `
       <div class="kb-detail-head">
         <h2 class="kb-h2 kb-h2-lg kb-kind-${e.kind}" id="kb-modal-title">${KIND_LABEL[e.kind] || 'Kill'}</h2>
-        <span class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame</span>
+        <span class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame${typeof e.lost === 'number' && e.lost > 0 ? ` · <span class="kb-silver-strong" title="Estimated market value of the gear and inventory">≈ ${fmtBig(e.lost)} silver lost</span>` : ''}</span>
       </div>
       <div class="kb-detail-sides">
         ${lead ? detailSide(lead, 'Guild member') : detailSide(e.killer, 'Killer')}

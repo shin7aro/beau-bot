@@ -87,6 +87,8 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
 .kb-row.is-death .kb-arrow { color: var(--dps); }
 .kb-row.is-other .kb-arrow { color: var(--ink-faint); }
 .kb-fame { text-align: right; display: flex; flex-direction: column; font-size: 11.5px; color: var(--ink-faint); }
+.kb-silver { color: var(--accent); font-weight: 600; font-size: 12px; margin-top: 2px; }
+.kb-silver-strong { color: var(--accent); font-weight: 700; }
 .kb-fame-v { font-family: 'Big Shoulders Display', sans-serif; font-weight: 800; font-size: 20px; color: var(--ink); }
 .kb-list-compact .kb-row { grid-template-columns: 96px minmax(0, 1fr) 30px minmax(0, 1fr) 90px; padding: 6px 10px; }
 

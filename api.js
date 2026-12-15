@@ -2070,7 +2070,7 @@ router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res
   const light = (p) => ({ id: p.id, name: p.name, guild: p.guild, alliance: p.alliance, ip: p.ip, main: p.gear.main || null });
   const guildName = (s.guild && s.guild.name) || 'Rise Of Dahalo';
   res.json({
-    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
+    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, lost: typeof e.lost === 'number' ? e.lost : null, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
     total: matches.length,
     hasMore: matches.length > page.length,
   });
@@ -2105,6 +2105,7 @@ router.get('/api/killboard/events/:id/inventory', auth.requireKillboardAccess, a
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
+  if (Array.isArray(ev.inv)) return res.json({ items: ev.inv });
   try {
     res.json({ items: await kbVictimInventory(ev.id) });
   } catch (err) {

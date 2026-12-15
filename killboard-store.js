@@ -154,9 +154,17 @@ function compactGear(equipment) {
   if (!equipment) return gear;
   for (const [slot, key] of Object.entries(SLOTS)) {
     const item = equipment[slot];
-    if (item && item.Type) gear[key] = `${item.Type}:${item.Quality || 0}`;
+    // "TYPE:QUALITY", plus ":COUNT" for stacks (potions, food).
+    if (item && item.Type) gear[key] = `${item.Type}:${item.Quality || 0}${item.Count > 1 ? `:${item.Count}` : ''}`;
   }
   return gear;
+}
+
+// The victim's bag: ["TYPE:QUALITY:COUNT", …], empty slots dropped.
+function compactInventory(items) {
+  return (Array.isArray(items) ? items : [])
+    .filter((it) => it && it.Type)
+    .map((it) => `${it.Type}:${it.Quality || 0}:${it.Count || 1}`);
 }
 
 function compactPlayer(p) {
@@ -211,6 +219,9 @@ function compactEvent(e, guildId) {
     killer,
     victim,
     helpers,
+    // The victim's inventory, when the event carries it (feed and kill lists
+    // do). Events saved without it get it filled in by killboard-value.js.
+    ...(e.Victim && Array.isArray(e.Victim.Inventory) ? { inv: compactInventory(e.Victim.Inventory) } : {}),
   };
 }
 
@@ -255,6 +266,22 @@ async function addEvents(rawEvents, guildId) {
   return added;
 }
 
+// Merges fields into stored events (by id) and saves the days touched.
+// Used to add the estimated silver value and missing inventories.
+async function patchEvents(patches) {
+  await load();
+  const byId = new Map(state.events.map((e) => [e.id, e]));
+  const days = new Set();
+  for (const { id, ...fields } of patches || []) {
+    const ev = byId.get(id);
+    if (!ev) continue;
+    Object.assign(ev, fields);
+    days.add(dayOf(ev.ts));
+  }
+  for (const d of days) saveDay(d);
+  return days.size;
+}
+
 // Guild stats / sweep info — persisted (small key). Anything else in the
 // patch (poll status) just updates the in-memory copy.
 async function setMeta(patch) {
@@ -267,4 +294,4 @@ async function getState() {
   return load();
 }
 
-module.exports = { load, getState, addEvents, setMeta, compactEvent, SLOTS, MAX_EVENTS, MAX_AGE_DAYS, _reset: () => { state = null; loading = null; } };
+module.exports = { load, getState, addEvents, setMeta, patchEvents, compactEvent, compactInventory, SLOTS, MAX_EVENTS, MAX_AGE_DAYS, _reset: () => { state = null; loading = null; } };

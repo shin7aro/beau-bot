@@ -179,6 +179,7 @@ async function maybeSweep() {
 
 function start() {
   if (timer) return;
+  require('./killboard-value').start(); // estimated silver lost per kill
   timer = setInterval(tick, TICK_MS);
   setTimeout(tick, 5000); // shortly after boot, so startup isn't slowed
 }
