@@ -318,6 +318,8 @@ const client = new Client({
 // bot connection, without api.js requiring index.js (which would re-run
 // this whole file as a side effect — see the note in api.js).
 require('./api.js').setClient(client);
+// And to the killboard's Discord posts (killboard-discord.js).
+require('./killboard-discord').setClient(client);
 // Same idea for login (see web-auth.js's setClient) — lets fetchGuildMember
 // go through discord.js's own rate-limit-aware REST manager instead of a
 // blind fetch() once the bot's actually connected.

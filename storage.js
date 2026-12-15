@@ -229,6 +229,29 @@ function deleteJSONBestEffort(key, localPath) {
   });
 }
 
+// Claims `key` once (Redis SET NX with an expiry): true for the first
+// caller, false for anyone after — across server instances too (during a
+// deploy the old and new server run side by side for a moment). Used so
+// each kill is posted to Discord only once. Throws if Redis can't answer.
+const localClaims = new Map();
+async function claimOnce(key, ttlSec) {
+  if (!REDIS_ENABLED) {
+    const now = Date.now();
+    if (localClaims.has(key) && localClaims.get(key) > now) return false;
+    localClaims.set(key, now + ttlSec * 1000);
+    return true;
+  }
+  const res = await fetch(UPSTASH_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(['SET', key, '1', 'NX', 'EX', String(ttlSec)]),
+  });
+  if (!res.ok) throw new Error(`Upstash SET NX ${key} -> HTTP ${res.status}`);
+  const data = await res.json();
+  if (data.error) throw new Error(`Upstash SET NX ${key} -> ${data.error}`);
+  return data.result === 'OK';
+}
+
 // ── Per-key locks for read-modify-write ──────────────────────────────────
 // Stores that aren't cached in memory (comps, roster, build lists, the
 // activity log, …) update a key by loading the whole blob, changing one
@@ -280,4 +303,4 @@ async function updateJSON(key, localPath, mutate) {
   });
 }
 
-module.exports = { loadJSON, loadJSONByCommand, saveJSON, saveJSONBestEffort, deleteJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };
+module.exports = { claimOnce, loadJSON, loadJSONByCommand, saveJSON, saveJSONBestEffort, deleteJSONBestEffort, withKeyLock, updateJSON, StorageError, REDIS_ENABLED };

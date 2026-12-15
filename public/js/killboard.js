@@ -256,6 +256,24 @@ function inventoryGrid(items) {
   }).join('')}</div>`;
 }
 
+async function postKill(btn) {
+  const status = $('kb-post-status');
+  btn.disabled = true;
+  btn.textContent = 'Posting…';
+  status.textContent = '';
+  try {
+    const res = await fetch(`/api/killboard/events/${encodeURIComponent(btn.dataset.id)}/post`, { method: 'POST', credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    btn.textContent = 'Posted';
+    status.textContent = `in #${data.channelName}`;
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Post this';
+    status.textContent = err.message;
+  }
+}
+
 async function renderDetail() {
   const el = $('kb-detail');
   const id = currentKillId();
@@ -283,7 +301,9 @@ async function renderDetail() {
       ${participantsLine(e, lead) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e, lead)}` : ''}
       <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
       <div id="kb-inv"><p class="kb-empty-sm">Loading from Albion…</p></div>
-      ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
+      ${window.SITE_AUTH && window.SITE_AUTH.killboardPost ? `<div class="kb-detail-actions"><button type="button" class="kb-chip kb-post" id="kb-post" data-id="${e.id}">Post this</button><span class="kb-empty-sm" id="kb-post-status" role="status"></span></div>` : ''}`;
+    const postBtn = $('kb-post');
+    if (postBtn) postBtn.addEventListener('click', () => postKill(postBtn));
     try {
       const inv = await api(`/api/killboard/events/${encodeURIComponent(id)}/inventory`);
       if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = inventoryGrid(inv.items);

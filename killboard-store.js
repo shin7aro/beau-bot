@@ -32,7 +32,7 @@ const META_KEY = 'killboard_meta';
 const META_PATH = path.join(__dirname, 'killboard-meta.json');
 const DAY_PREFIX = 'killboard_day_';
 const OLD_DAY_PREFIX = 'killboard:day:'; // first day keys; their reads didn't survive URL encoding
-const META_FIELDS = ['guild', 'guildFetchedAt', 'sweep', 'days'];
+const META_FIELDS = ['guild', 'guildFetchedAt', 'sweep', 'days', 'postFrom'];
 const MAX_AGE_DAYS = 45;
 const MAX_EVENTS = 20000; // safety net only; the age limit is what trims
 

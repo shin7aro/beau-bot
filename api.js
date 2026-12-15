@@ -160,6 +160,7 @@ router.get('/auth/me', async (req, res) => {
       rosterAdmin: auth.isRosterAdmin(req.user),
       emojiAdmin: auth.isEmojiAdmin(req.user),
       killboard: auth.hasKillboardAccess(req.user),
+      killboardPost: auth.hasKillboardAccess(req.user) && auth.canPostKills(req.user),
       // A roster read failure shouldn't make the whole site look logged
       // out — just don't offer the theme switch until it can be checked.
       themeManager: await auth.isThemeManager(req.user).catch((err) => {
@@ -2111,6 +2112,25 @@ router.get('/api/killboard/events/:id/inventory', auth.requireKillboardAccess, a
     res.json({ items: await kbVictimInventory(ev.id) });
   } catch (err) {
     res.status(503).json({ error: "Albion's servers didn't send the inventory. Close this and open it again in a minute." });
+  }
+});
+
+// "Post this" in the pop-up: posts the kill card to the killboard's Discord
+// channel (see killboard-discord.js). Only for KILLBOARD_POST_USER_IDS.
+router.post('/api/killboard/events/:id/post', auth.requireKillboardAccess, async (req, res) => {
+  if (!auth.canPostKills(req.user)) return res.status(404).json({ error: 'Not found.' });
+  const s = await killboardStore.getState();
+  const ev = s.events.find((e) => String(e.id) === String(req.params.id));
+  if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
+  let inventory = Array.isArray(ev.inv) ? ev.inv : null;
+  if (!inventory) {
+    try { inventory = await kbVictimInventory(ev.id); } catch { inventory = []; }
+  }
+  try {
+    const channelName = await require('./killboard-discord').postEvent(ev, { inventory });
+    res.json({ ok: true, channelName });
+  } catch (err) {
+    res.status(503).json({ error: err.message || "Couldn't post it to Discord." });
   }
 });
 

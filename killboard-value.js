@@ -100,7 +100,8 @@ async function backfillInventories() {
 
 function tick() {
   backfillInventories();
-  return valueReady();
+  // New kills go to Discord once valued (see killboard-discord.js).
+  return valueReady().then(() => require('./killboard-discord').autoPost());
 }
 
 function start() {

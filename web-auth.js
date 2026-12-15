@@ -335,6 +335,9 @@ const KILLBOARD_USER_IDS = new Set(
 function hasKillboardAccess(user) {
   return Boolean(user && KILLBOARD_USER_IDS.has(String(user.id)));
 }
+// Who may post a kill to Discord by hand ("Post this" in the pop-up).
+const KILLBOARD_POST_USER_IDS = new Set((process.env.KILLBOARD_POST_USER_IDS || '312233775192997889').split(',').map((x) => x.trim()).filter(Boolean));
+function canPostKills(user) { return Boolean(user && KILLBOARD_POST_USER_IDS.has(String(user.id))); }
 function requireKillboardAccess(req, res, next) {
   // 404 rather than 403, so the preview doesn't advertise itself.
   if (!hasKillboardAccess(req.user)) return res.status(404).json({ error: 'Not found.' });
@@ -449,6 +452,7 @@ module.exports = {
   requireMember,
   requireOfficer,
   hasKillboardAccess,
+  canPostKills,
   requireKillboardAccess,
   requireAdmin,
   isRosterAdmin,
