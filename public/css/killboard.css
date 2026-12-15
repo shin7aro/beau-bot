@@ -150,6 +150,7 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
 .kb-modal-close:hover { color: var(--ink); }
 .kb-modal-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.kb-modal-open { overflow: hidden; }
+.kb-modal-card.is-wide { width: min(1080px, 100%); }
 .kb-gear { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; margin-top: 6px; }
 .kb-gear-mount { grid-column: 2; display: flex; }
 .kb-participant-killer { color: var(--ink); font-weight: 700; }

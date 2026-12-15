@@ -207,8 +207,9 @@ function currentKillId() {
 }
 
 let modalReturnFocus = null;
-function openModal() {
+function openModal(wide = false) {
   const m = $('kb-modal');
+  m.querySelector('.kb-modal-card').classList.toggle('is-wide', wide);
   if (m.hidden) {
     modalReturnFocus = document.activeElement;
     m.hidden = false;
@@ -225,7 +226,7 @@ function closeModal() {
 }
 // Closing goes back to the plain feed address without adding a history entry.
 function dismissDetail() {
-  history.replaceState(null, '', '#kills');
+  history.replaceState(null, '', viewFromHash() === 'battles' ? '#battles' : '#kills');
   route();
 }
 
@@ -421,21 +422,21 @@ function currentBattleId() {
   return m ? m[1] : null;
 }
 
+// The battle report opens in the same pop-up as a kill, made wider.
 async function renderReport() {
-  const el = $('kb-report');
+  const el = $('kb-detail');
   const id = currentBattleId();
-  if (!id) { el.hidden = true; el.innerHTML = ''; return; }
-  el.hidden = false;
-  el.innerHTML = '<h2 class="kb-h2">Battle report</h2><p class="kb-empty-sm">Loading the fight from Albion…</p>';
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!id) { closeModal(); return; }
+  openModal(true);
+  el.innerHTML = '<h2 class="kb-h2" id="kb-modal-title">Battle report</h2><p class="kb-empty-sm">Loading the fight from Albion…</p>';
   try {
     const r = await api(`/api/killboard/battles/${encodeURIComponent(id)}`);
     if (currentBattleId() !== id) return;
     const stat = (l, v, a) => `<div class="kb-stat"><span class="kb-kicker">${l}</span><span class="kb-stat-v${a ? ' is-accent' : ''}">${v}</span></div>`;
     el.innerHTML = `
-      <div class="kb-report-head">
-        <h2 class="kb-h2 kb-h2-lg">Battle report · ${r.start ? fmtWhen(r.start) : ''}</h2>
-        <a class="kb-link" href="#battles">Close</a>
+      <div class="kb-detail-head">
+        <h2 class="kb-h2 kb-h2-lg" id="kb-modal-title">Battle report</h2>
+        <span class="kb-empty-sm">${r.start ? fmtWhen(r.start) : ''}</span>
       </div>
       <div class="kb-stats-inline">${stat('Duration', fmtDuration(r.durationSec))}${stat('Players', r.players)}${stat('Kills', r.kills)}${stat('Total fame', fmtNum(r.fame), true)}</div>
       <div class="kb-report-cols">
@@ -462,7 +463,7 @@ async function renderReport() {
           <span class="kb-fame">${valueLines(e)}</span>
         </div>`).join('') || `<p class="kb-empty-sm">${r.killListFailed ? "Albion's servers didn't send the kill list this time. Close the report and open it again in a minute." : "Albion didn't return the kill list for this fight."}</p>`}</div>`;
   } catch (err) {
-    el.innerHTML = `<div class="kb-report-head"><h2 class="kb-h2">Battle report</h2><a class="kb-link" href="#battles">Close</a></div><p class="kb-empty-sm">${esc(err.message)}</p>`;
+    el.innerHTML = `<h2 class="kb-h2" id="kb-modal-title">Battle report</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }
 }
 
@@ -486,7 +487,6 @@ function route() {
   $('kb-tab-kills').setAttribute('aria-selected', String(view === 'kills'));
   $('kb-tab-battles').setAttribute('aria-selected', String(view === 'battles'));
   if (view === 'battles') {
-    closeModal();
     if (!battlesLoaded) { battlesLoaded = true; loadBattles(); } else renderBattles();
     renderReport();
   } else {
