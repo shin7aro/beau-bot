@@ -102,6 +102,9 @@ async function sweepMembers() {
   try {
     await store.setMeta({ sweep: { ...(await store.getState()).sweep, lastRunAt: Date.now() } });
     const members = await albion.guildMembers();
+    if (Array.isArray(members) && members.length) {
+      await store.setMeta({ sweep: { ...(await store.getState()).sweep, members: members.length } });
+    }
     let added = 0;
     for (const m of members || []) {
       if (!m || !m.Id) continue;
@@ -124,7 +127,9 @@ async function sweepMembers() {
 async function maybeSweep() {
   try {
     const { sweep } = await store.getState();
-    if (!sweep || !sweep.lastRunAt || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) sweepMembers();
+    // Also re-run a sweep that a restart cut short (started but never finished).
+    const unfinished = sweep && sweep.lastRunAt && (!sweep.lastDoneAt || sweep.lastDoneAt < sweep.lastRunAt);
+    if (!sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) sweepMembers();
   } catch {
     // store unreachable — next tick tries again
   }
