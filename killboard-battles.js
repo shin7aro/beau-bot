@@ -7,12 +7,12 @@
 // ──────────────────────────────────────────────────────────────────────
 
 const albion = require('./albion-api');
-const store = require('./killboard-store');
+const { buildReport } = require('./killboard-report');
 
 const LIST_TTL_MS = 2 * 60 * 1000;
 const REPORT_TTL_MS = 10 * 60 * 1000;
 const REPORT_CACHE_MAX = 40;
-const REPORT_EVENT_PAGES = 4; // up to 204 kills listed per battle
+const REPORT_EVENT_PAGES = 10; // up to 510 kills per battle
 
 let listCache = null; // { at, battles }
 const reportCache = new Map(); // id -> { at, report }
@@ -71,52 +71,28 @@ async function battleReport(id) {
     if (cached) return { ...cached.report, stale: true };
     throw err;
   }
-  // Every kill of the fight, in our compact form (from the guild's point of
-  // view when it's involved; neutral otherwise).
-  const kills = [];
+  // Every kill of the fight (Albion pages them 51 at a time).
+  const events = [];
   let killListFailed = false;
   for (let page = 0; page < REPORT_EVENT_PAGES; page++) {
-    let events;
+    let list;
     try {
-      events = await albion.battleEvents(id, page * 51, 51);
+      list = await albion.battleEvents(id, page * 51, 51);
     } catch (err) {
-      // The report still works without the kill list; it just isn't cached
+      // The report still works with what came back; it just isn't cached
       // so the next open tries again.
       killListFailed = true;
       console.warn(`Killboard: kill list for battle ${id} failed: ${err.message}`);
       break;
     }
-    if (!Array.isArray(events) || !events.length) break;
-    for (const e of events) {
-      const compact = store.compactEvent(e, albion.GUILD_ID) || neutralEvent(e);
-      if (compact) kills.push(compact);
-    }
-    if (events.length < 51) break;
+    if (!Array.isArray(list) || !list.length) break;
+    events.push(...list);
+    if (list.length < 51) break;
   }
-  kills.sort((a, b) => a.ts - b.ts);
-
-  const summary = summarizeBattle(raw, albion.GUILD_ID);
-  const report = {
-    ...summary,
-    guilds: Object.values(raw.guilds || {})
-      .map((g) => ({ id: g.id, name: g.name, alliance: g.alliance || '', kills: num(g.kills), deaths: num(g.deaths), fame: num(g.killFame) }))
-      .sort((a, b) => b.fame - a.fame || b.kills - a.kills),
-    ourPlayers: Object.values(raw.players || {})
-      .filter((p) => p.guildId === albion.GUILD_ID)
-      .map((p) => ({ id: p.id, name: p.name, kills: num(p.kills), deaths: num(p.deaths), fame: num(p.killFame) }))
-      .sort((a, b) => b.fame - a.fame || b.kills - a.kills),
-    killList: kills,
-    killListFailed,
-  };
+  const report = { ...(await buildReport(raw, events)), killListFailed };
   if (!killListFailed) reportCache.set(String(id), { at: Date.now(), report });
   if (reportCache.size > REPORT_CACHE_MAX) reportCache.delete(reportCache.keys().next().value);
   return report;
-}
-
-// A kill in the battle that didn't involve the guild — same shape, kind "other".
-function neutralEvent(e) {
-  const asKill = store.compactEvent(e, e && e.Killer ? (e.Killer.GuildId || '') : null);
-  return asKill ? { ...asKill, kind: 'other' } : null;
 }
 
 module.exports = { listBattles, battleReport, summarizeBattle };
