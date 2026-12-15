@@ -64,7 +64,7 @@ async function pollGuildStats(force = false) {
       name: g.Name || 'Rise Of Dahalo',
       founded: g.Founded || null,
       alliance: g.AllianceName || g.AllianceTag || '',
-      members: g.MemberCount || null,
+      members: g.MemberCount || g.memberCount || null,
       killFame: g.killFame ?? overall.fame ?? null,
       deathFame: g.DeathFame ?? null,
       kills: overall.kills ?? null,

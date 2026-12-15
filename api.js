@@ -2029,7 +2029,11 @@ router.get('/api/killboard/summary', auth.requireKillboardAccess, async (req, re
   const within = (ms) => s.events.filter((e) => now - e.ts <= ms);
   const week = within(KB_RANGES['7d']);
   res.json({
-    guild: s.guild,
+    // Albion's guild data doesn't always carry a member count; fall back to
+    // the size of the member list from the last death sweep.
+    guild: s.guild && s.guild.members == null && s.sweep && s.sweep.members
+      ? { ...s.guild, members: s.sweep.members }
+      : s.guild,
     guildFetchedAt: s.guildFetchedAt,
     lastPollAt: s.lastPollAt,
     lastPollError: s.lastPollError,
