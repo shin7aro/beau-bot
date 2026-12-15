@@ -2039,6 +2039,7 @@ router.get('/api/killboard/summary', auth.requireKillboardAccess, async (req, re
     lastPollAt: s.lastPollAt,
     lastPollError: s.lastPollError,
     sweep: s.sweep,
+    value: require('./killboard-value').status,
     stored: s.events.length,
     oldest: s.events.length ? s.events[s.events.length - 1].ts : null,
     week: {

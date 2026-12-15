@@ -21,6 +21,8 @@ const INVENTORY_GAP_MS = 1200;
 
 let running = false;
 let timer = null;
+// Shown in /api/killboard/summary, to see why something has no value yet.
+const status = { lastTickAt: null, lastValuedAt: null, lastValued: 0, waiting: 0, lastError: null, runningSince: null };
 
 function victimEntries(ev) {
   const gear = (ev.victim && ev.victim.gear) || {};
@@ -30,10 +32,14 @@ function victimEntries(ev) {
 async function tick() {
   if (running) return;
   running = true;
+  status.lastTickAt = Date.now();
+  status.runningSince = Date.now();
   try {
     const { events } = await store.getState();
-    const todo = events.filter((e) => typeof e.lost !== 'number').slice(0, PER_TICK);
-    if (!todo.length) return;
+    const waiting = events.filter((e) => typeof e.lost !== 'number');
+    status.waiting = waiting.length;
+    const todo = waiting.slice(0, PER_TICK);
+    if (!todo.length) { status.lastError = null; return; }
 
     // Inventories first (only for events saved before they were kept).
     const invPatches = new Map();
@@ -68,10 +74,16 @@ async function tick() {
       return patch;
     }).filter((p) => 'inv' in p || 'lost' in p);
     if (patches.length) await store.patchEvents(patches);
+    const valued = patches.filter((p) => 'lost' in p).length;
+    if (valued) { status.lastValuedAt = Date.now(); status.lastValued = valued; }
+    const unpricedIds = [...new Set(ready.flatMap((ev) => victimEntries(ev).map(prices.itemIdOf)))].filter((id) => !prices.hasPrices([id]));
+    status.lastError = unpricedIds.length ? `no price lookup yet for ${unpricedIds.length} item(s): ${prices.lastError() || 'unknown reason'}` : null;
   } catch (err) {
+    status.lastError = err.message;
     console.warn('Killboard value: tick failed —', err.message);
   } finally {
     running = false;
+    status.runningSince = null;
   }
 }
 
@@ -81,4 +93,4 @@ function start() {
   setTimeout(tick, 20000);
 }
 
-module.exports = { start, tick, victimEntries };
+module.exports = { start, tick, victimEntries, status };

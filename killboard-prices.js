@@ -22,6 +22,7 @@ const GAP_MS = 1500;
 const TIMEOUT_MS = 20000;
 
 const cache = new Map(); // itemId -> { at, rows }
+let lastErr = null;
 
 async function fetchBatch(ids) {
   const url = `${BASE}/${ids.map(encodeURIComponent).join(',')}.json?locations=${LOCATIONS.map(encodeURIComponent).join(',')}`;
@@ -62,7 +63,9 @@ async function ensurePrices(ids) {
       const byId = new Map(batches[i].map((id) => [id, []]));
       for (const r of Array.isArray(rows) ? rows : []) if (byId.has(r.item_id)) byId.get(r.item_id).push(r);
       for (const [id, list] of byId) cache.set(id, { at: Date.now(), rows: list });
+      lastErr = null;
     } catch (err) {
+      lastErr = `${err.name === 'AbortError' ? 'timed out' : err.message} (${new Date().toISOString()})`;
       console.warn('Killboard prices: batch failed —', err.message);
     }
   }
@@ -122,4 +125,4 @@ function itemIdOf(entry) {
   return String(entry).split(':')[0];
 }
 
-module.exports = { ensurePrices, hasPrices, priceOf, valueOf, itemIdOf, _cache: cache };
+module.exports = { lastError: () => lastErr, ensurePrices, hasPrices, priceOf, valueOf, itemIdOf, _cache: cache };
