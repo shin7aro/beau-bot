@@ -2097,16 +2097,41 @@ function leadHelper(e, guildName) {
 router.get('/api/killboard/events/:id', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
-  if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
-  res.json(ev);
+  if (ev) return res.json(ev);
+  // Kills in a battle report that the guild wasn't part of aren't stored;
+  // Battleboard users get them straight from Albion.
+  if (!auth.hasKillboardAccess(req.user) || !/^\d{1,15}$/.test(req.params.id)) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
+  try {
+    res.json(await kbOutsideKill(req.params.id));
+  } catch (err) {
+    res.status(err.status === 404 ? 404 : 503).json({ error: err.status === 404 ? 'Albion has no record of that kill.' : "Albion's servers aren't answering — try again in a minute." });
+  }
 });
+
+const kbOutsideCache = new Map(); // eventId -> event (killboard shape)
+async function kbOutsideKill(id) {
+  if (kbOutsideCache.has(id)) return kbOutsideCache.get(id);
+  const raw = await albion.event(id);
+  const ours = killboardStore.compactEvent(raw, albion.GUILD_ID);
+  const ev = ours || { ...killboardStore.compactEvent(raw, (raw.Killer && raw.Killer.GuildId) || ''), kind: 'other' };
+  const prices = require('./killboard-prices');
+  const entries = [...Object.values(ev.victim.gear || {}), ...(ev.inv || [])];
+  await prices.ensurePrices(entries.map(prices.itemIdOf));
+  if (prices.hasPrices(entries.map(prices.itemIdOf))) ev.lost = prices.valueOf(entries).total;
+  kbOutsideCache.set(id, ev);
+  if (kbOutsideCache.size > 300) kbOutsideCache.delete(kbOutsideCache.keys().next().value);
+  return ev;
+}
 
 // The victim's inventory isn't stored (it would make every saved kill
 // several times bigger); it's read from Albion when a kill is opened, as a
 // separate request so the rest of the pop-up doesn't wait for it.
 router.get('/api/killboard/events/:id/inventory', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
-  const ev = s.events.find((e) => String(e.id) === String(req.params.id));
+  let ev = s.events.find((e) => String(e.id) === String(req.params.id));
+  if (!ev && auth.hasKillboardAccess(req.user) && /^\d{1,15}$/.test(req.params.id)) {
+    try { ev = await kbOutsideKill(req.params.id); } catch { /* answered below */ }
+  }
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
   if (Array.isArray(ev.inv)) return res.json({ items: ev.inv });
   try {

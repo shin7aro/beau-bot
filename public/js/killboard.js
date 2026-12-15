@@ -163,6 +163,22 @@ function playerCount(e) {
   return e.battlePlayers || (Number(e.players) || 1) + 1;
 }
 
+// One feed row (also used for the kills in a battle report).
+function killRowHtml(e, { attrs, open = false, whenHtml }) {
+  const label = e.kind === 'assist' && e.helper
+    ? `${e.helper.name} helped kill ${e.victim.name}, killed by ${e.killer.name}, ${fmtNum(e.fame)} fame`
+    : `${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`;
+  return `
+      <a class="kb-row is-${e.kind}${open ? ' is-open' : ''}" ${attrs} aria-label="${esc(label)}">
+        <span class="kb-when">${whenHtml}</span>
+        ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
+        <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind === 'other' ? 'kill' : e.kind}</span></span>
+        ${sideHtml(e.victim, 'r')}
+        <span class="kb-fame">${valueLines(e)}</span>
+        ${e.kind === 'assist' ? killedByLine(e) : assistLine(e.assists)}
+      </a>`;
+}
+
 function renderEvents() {
   const list = $('kb-list');
   if (!kb.events.length) {
@@ -170,15 +186,11 @@ function renderEvents() {
     list.innerHTML = `<p class="kb-empty">${s.stored ? 'Nothing matches these filters.' : "No kills saved yet. The server checks Albion's feed every 30 seconds, so they'll start showing up shortly."}</p>`;
   } else {
     const openId = currentKillId();
-    list.innerHTML = kb.events.map((e) => `
-      <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(e.kind === 'assist' && e.helper ? `${e.helper.name} helped kill ${e.victim.name}, killed by ${e.killer.name}, ${fmtNum(e.fame)} fame` : `${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`)}">
-        <span class="kb-when"><span class="num">${fmtWhen(e.ts)}</span><span>${plural(playerCount(e), 'player')}</span></span>
-        ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
-        <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
-        ${sideHtml(e.victim, 'r')}
-        <span class="kb-fame">${valueLines(e)}</span>
-        ${e.kind === 'assist' ? killedByLine(e) : assistLine(e.assists)}
-      </a>`).join('');
+    list.innerHTML = kb.events.map((e) => killRowHtml(e, {
+      attrs: `href="#kill-${e.id}"`,
+      open: String(e.id) === openId,
+      whenHtml: `<span class="num">${fmtWhen(e.ts)}</span><span>${plural(playerCount(e), 'player')}</span>`,
+    })).join('');
   }
   $('kb-more').hidden = !kb.hasMore;
 }
@@ -318,16 +330,22 @@ async function postKill(btn) {
 }
 
 async function renderDetail() {
-  const el = $('kb-detail');
   const id = currentKillId();
   if (!id) { closeModal(); return; }
   openModal();
-  el.innerHTML = '<h2 class="kb-h2" id="kb-modal-title">Loading…</h2>';
+  await fillKillDetail($('kb-detail'), id, () => currentKillId() === id);
+}
+
+// The kill pop-up's content. `current()` says whether it's still wanted
+// (the person may have moved on while Albion answered); `extraTop` goes
+// above it (the report's "Back to the battle").
+async function fillKillDetail(el, id, current, extraTop = '') {
+  el.innerHTML = `${extraTop}<h2 class="kb-h2" id="kb-modal-title">Loading…</h2>`;
   try {
     const e = await api(`/api/killboard/events/${encodeURIComponent(id)}`);
-    if (currentKillId() !== id) return;
+    if (!current()) return;
     const lead = e.kind === 'assist' ? leadMember(e) : null;
-    el.innerHTML = `
+    el.innerHTML = `${extraTop}
       <div class="kb-detail-head">
         <h2 class="kb-h2 kb-h2-lg kb-kind-${e.kind}" id="kb-modal-title">${KIND_LABEL[e.kind] || 'Kill'}</h2>
         <span class="kb-empty-sm">${fmtWhen(e.ts)}</span>
@@ -355,12 +373,12 @@ async function renderDetail() {
     }
     try {
       const inv = await api(`/api/killboard/events/${encodeURIComponent(id)}/inventory`);
-      if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = inventoryGrid(inv.items);
+      if (current() && $('kb-inv')) $('kb-inv').innerHTML = inventoryGrid(inv.items);
     } catch (err) {
-      if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = `<p class="kb-empty-sm">${esc(err.message)}</p>`;
+      if (current() && $('kb-inv')) $('kb-inv').innerHTML = `<p class="kb-empty-sm">${esc(err.message)}</p>`;
     }
   } catch (err) {
-    el.innerHTML = `<h2 class="kb-h2" id="kb-modal-title">Couldn't open this kill</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
+    el.innerHTML = `${extraTop}<h2 class="kb-h2" id="kb-modal-title">Couldn't open this kill</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }
 }
 
@@ -423,10 +441,9 @@ function currentBattleId() {
 }
 
 // ── Battle report (pop-up), after albionzvz.com's battle pages ──────────
-const REP_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 const ROLE_LABEL = { tank: 'Tank', support: 'Support', healer: 'Healer', dps: 'DPS', battlemount: 'Battle mount' };
 const REP_PAGE = 15;
-const rep = { data: null, playersSort: 'kills', playersDir: -1, playersPage: 0, killsPage: 0, timelineBy: 'side', matrixBy: 'guild' };
+const rep = { data: null, filter: null, playersSort: 'kills', playersDir: -1, playersPage: 0, killsPage: 0, openKill: null, battleId: null };
 
 function clock(ms) {
   const s = Math.round(ms / 1000);
@@ -438,79 +455,37 @@ function signed(n) {
 }
 function isOurs(guildId) { return rep.data && guildId === rep.data.ourGuildId; }
 
-// Sides (alliances, or a guild without one) and guilds, by their key.
-function sideName(key) {
-  const s = rep.data.sides.find((x) => x.key === key);
-  return s ? s.name : '—';
+// The guild or alliance picked by clicking its name (or the players' guild
+// menu) narrows the players, kills and parties shown.
+function matchesFilter(guildId, alliance) {
+  const f = rep.filter;
+  if (!f) return true;
+  return f.type === 'guild' ? guildId === f.value : Boolean(alliance) && alliance === f.value;
 }
-function guildName(id) {
-  const g = rep.data.guilds.find((x) => x.id === id);
-  return g ? g.name : '—';
-}
-
-function repTables() {
-  const r = rep.data;
-  const row = (x, nameCell, extra = '') => `<tr${x.ours ? ' class="is-ours"' : ''}>${nameCell}${extra}
-      <td class="num">${fmtNum(x.players)}</td><td class="num kb-pos">${fmtNum(x.kills)}</td><td class="num kb-neg">${fmtNum(x.deaths)}</td>
-      <td class="num">${x.avgIp ? fmtNum(x.avgIp) : '—'}</td><td class="num">${fmtNum(x.fame)}</td><td class="num">${signed(x.net)}</td></tr>`;
-  const head = (first, extra = '') => `<thead><tr><th scope="col">${first}</th>${extra}<th scope="col" class="num">Players</th><th scope="col" class="num">Kills</th><th scope="col" class="num">Deaths</th><th scope="col" class="num" title="Average item power of the players seen in kills">Avg IP</th><th scope="col" class="num">Fame</th><th scope="col" class="num" title="Estimated silver killed minus silver lost">Net silver</th></tr></thead>`;
-  const sides = r.sides.map((s) => ({ ...s, ours: s.key === `g:${r.ourGuildId}` || r.guilds.some((g) => g.id === r.ourGuildId && s.key === `a:${g.allianceId}`) }));
-  return `<div class="kb-rep-grid2">
-    <div class="kb-table-wrap kb-rep-box"><table class="kb-table">${head('Alliance')}<tbody>
-      ${sides.map((s) => row(s, `<td><strong>${esc(s.name)}</strong>${s.isGuild ? ' <span class="kb-sub kb-inline">no alliance</span>' : ''}</td>`)).join('')}
-    </tbody></table></div>
-    <div class="kb-table-wrap kb-rep-box"><table class="kb-table">${head('Guild', '<th scope="col">Alliance</th>')}<tbody>
-      ${r.guilds.map((g) => row({ ...g, ours: isOurs(g.id) }, `<td><strong>${esc(g.name)}</strong></td>`, `<td><span class="kb-sub kb-inline">${esc(g.alliance || '—')}</span></td>`)).join('')}
-    </tbody></table></div>
-  </div>`;
+function filterLabel() {
+  const f = rep.filter;
+  if (!f) return '';
+  if (f.type === 'alliance') return `[${f.value}]`;
+  const g = rep.data.guilds.find((x) => x.id === f.value);
+  return g ? g.name : 'this guild';
 }
 
-// Cumulative kills over the fight, one line per side or guild (top 7, the
-// rest folded into "Others").
-function repTimeline() {
+function repFilterBar() {
+  if (!rep.filter) return '<p class="kb-empty-sm kb-rep-hint">Click a guild or an alliance to show only its players, kills and parties.</p>';
+  return `<div class="kb-rep-filter"><span>Showing only <strong>${esc(filterLabel())}</strong></span><button type="button" class="kb-chip kb-chip-sm" data-rep="filter-clear">Show everyone</button></div>`;
+}
+
+function repGuilds() {
   const r = rep.data;
-  const bySide = rep.timelineBy === 'side';
-  const keyOf = (k) => (bySide ? k.killerSide : k.killerGuildId);
-  const nameOf = (key) => (bySide ? sideName(key) : guildName(key));
-  const totals = new Map();
-  for (const k of r.killList) totals.set(keyOf(k), (totals.get(keyOf(k)) || 0) + 1);
-  const ranked = (bySide ? r.sides.map((s) => s.key) : r.guilds.map((g) => g.id))
-    .filter((key) => totals.get(key))
-    .sort((a, b) => totals.get(b) - totals.get(a));
-  const shown = ranked.slice(0, 7);
-  const series = shown.map((key, i) => ({ key, name: nameOf(key), color: REP_COLORS[i], pts: [] }));
-  if (ranked.length > 7) series.push({ key: '__other', name: 'Others', color: '#8a8f98', pts: [] });
-  const counts = new Map(series.map((s) => [s.key, 0]));
-  for (const k of r.killList) {
-    const key = shown.includes(keyOf(k)) ? keyOf(k) : '__other';
-    const s = series.find((x) => x.key === key);
-    if (!s) continue;
-    counts.set(key, counts.get(key) + 1);
-    s.pts.push({ t: k.t, n: counts.get(key), k });
-  }
-  const W = 820, H = 260, L = 40, R = 16, T = 14, B = 30;
-  const dur = Math.max(r.durationSec * 1000, ...r.killList.map((k) => k.t), 1000);
-  const maxN = Math.max(1, ...series.map((s) => counts.get(s.key)));
-  const x = (t) => L + (t / dur) * (W - L - R);
-  const y = (n) => H - B - (n / maxN) * (H - T - B);
-  const step = Math.max(1, Math.ceil(maxN / 5));
-  let grid = '';
-  for (let n = 0; n <= maxN; n += step) grid += `<line x1="${L}" x2="${W - R}" y1="${y(n)}" y2="${y(n)}" class="kb-grid"/><text x="${L - 8}" y="${y(n) + 4}" text-anchor="end" class="kb-axis">${n}</text>`;
-  for (const f of [0, 0.5, 1]) grid += `<text x="${x(dur * f)}" y="${H - 8}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}" class="kb-axis">${clock(dur * f)}</text>`;
-  const lines = series.map((s) => {
-    let d = `M${x(0)} ${y(0)}`;
-    for (const p of s.pts) d += ` H${x(p.t).toFixed(1)} V${y(p.n).toFixed(1)}`;
-    d += ` H${x(dur).toFixed(1)}`;
-    const dots = s.pts.map((p) => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.n).toFixed(1)}" r="4" fill="${s.color}" class="kb-dot"><title>${esc(`${s.name} · kill ${p.n} at ${clock(p.t)}: ${p.k.killer.name} killed ${p.k.victim.name} (${fmtNum(p.k.fame)} fame)`)}</title></circle>`).join('');
-    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"/>${dots}`;
-  }).join('');
-  const legend = series.map((s) => `<span class="kb-legend-item"><span class="kb-swatch" style="background:${s.color}"></span>${esc(s.name)} <strong>${counts.get(s.key)}</strong></span>`).join('');
-  return `<div class="kb-rep-box">
-    <div class="kb-rep-boxhead"><h3 class="kb-h3">Battle timeline</h3>
-      <div class="kb-chips" role="group" aria-label="Lines by">${['side', 'guild'].map((v) => `<button type="button" class="kb-chip kb-chip-sm" data-rep="timeline" data-v="${v}" aria-pressed="${rep.timelineBy === v}">${v === 'side' ? 'Alliance' : 'Guild'}</button>`).join('')}</div></div>
-    <p class="kb-empty-sm">Kills over the fight · ${plural(r.killList.length, 'kill')}. Hover a dot for the kill.</p>
-    ${r.killList.length ? `<svg class="kb-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative kills over the fight">${grid}${lines}</svg><div class="kb-legend-row">${legend}</div>` : '<p class="kb-empty-sm">No kills recorded.</p>'}
-  </div>`;
+  const pickBtn = (type, value, label, cls = '') => `<button type="button" class="kb-pick ${cls}${rep.filter && rep.filter.type === type && rep.filter.value === value ? ' is-active' : ''}" data-rep="filter" data-type="${type}" data-v="${esc(value)}">${esc(label)}</button>`;
+  return `<div class="kb-table-wrap kb-rep-box"><table class="kb-table">
+    <thead><tr><th scope="col">Guild</th><th scope="col">Alliance</th><th scope="col" class="num">Players</th><th scope="col" class="num">Kills</th><th scope="col" class="num">Deaths</th><th scope="col" class="num" title="Average item power of the players seen in kills">Avg IP</th><th scope="col" class="num">Fame</th><th scope="col" class="num" title="Estimated silver killed minus silver lost">Net silver</th></tr></thead>
+    <tbody>${r.guilds.map((g) => `<tr${isOurs(g.id) ? ' class="is-ours"' : ''}>
+      <td>${pickBtn('guild', g.id, g.name, 'is-strong')}</td>
+      <td>${g.alliance ? pickBtn('alliance', g.alliance, g.alliance) : '<span class="kb-sub kb-inline">—</span>'}</td>
+      <td class="num">${fmtNum(g.players)}</td><td class="num kb-pos">${fmtNum(g.kills)}</td><td class="num kb-neg">${fmtNum(g.deaths)}</td>
+      <td class="num">${g.avgIp ? fmtNum(g.avgIp) : '—'}</td><td class="num">${fmtNum(g.fame)}</td><td class="num">${signed(g.net)}</td></tr>`).join('')}</tbody>
+  </table></div>`;
 }
 
 function repHighlights() {
@@ -539,89 +514,91 @@ function pager(kind, page, total) {
 }
 
 function repPlayers() {
-  const list = rep.data.playerList.slice();
+  const r = rep.data;
+  const list = r.playerList.filter((p) => matchesFilter(p.guildId, p.alliance));
   const k = rep.playersSort;
   list.sort((a, b) => (k === 'name' ? a.name.localeCompare(b.name) * -rep.playersDir : ((a[k] || 0) - (b[k] || 0)) * rep.playersDir) || b.kills - a.kills || a.name.localeCompare(b.name));
   const page = Math.min(rep.playersPage, Math.max(0, Math.ceil(list.length / REP_PAGE) - 1));
   const th = (key, label, cls = '') => `<th scope="col" class="${cls}" aria-sort="${k === key ? (rep.playersDir < 0 ? 'descending' : 'ascending') : 'none'}"><button type="button" class="kb-sort" data-rep="sort" data-v="${key}">${label}${k === key ? (rep.playersDir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
-  return `<div class="kb-rep-box"><h3 class="kb-h3">Players (${list.length})</h3>
+  const current = rep.filter && rep.filter.type === 'guild' ? rep.filter.value : '';
+  return `<div class="kb-rep-box">
+    <div class="kb-rep-boxhead"><h3 class="kb-h3">Players (${list.length})</h3>
+      <label class="kb-post-to"><span>Guild</span><select data-rep-select="guild" aria-label="Show players of one guild">
+        <option value="">All guilds</option>${r.guilds.map((g) => `<option value="${esc(g.id)}"${g.id === current ? ' selected' : ''}>${esc(g.name)} (${g.players})</option>`).join('')}
+      </select></label></div>
     <div class="kb-table-wrap"><table class="kb-table">
-      <thead><tr>${th('name', 'Name')}<th scope="col">Guild</th><th scope="col">Alliance</th><th scope="col">Role</th>${th('ip', 'Avg IP', 'num')}${th('kills', 'Kills', 'num')}${th('deaths', 'Deaths', 'num')}${th('fame', 'Fame', 'num')}</tr></thead>
+      <thead><tr>${th('name', 'Name')}<th scope="col">Guild</th><th scope="col">Role</th>${th('ip', 'Avg IP', 'num')}${th('kills', 'Kills', 'num')}${th('deaths', 'Deaths', 'num')}${th('fame', 'Fame', 'num')}</tr></thead>
       <tbody>${list.slice(page * REP_PAGE, (page + 1) * REP_PAGE).map((p) => `<tr${isOurs(p.guildId) ? ' class="is-ours"' : ''}>
-        <td><strong>${esc(p.name)}</strong></td><td>${esc(p.guild || '—')}</td><td><span class="kb-sub kb-inline">${esc(p.alliance || '—')}</span></td>
-        <td><span class="kb-sub kb-inline">${p.role ? ROLE_LABEL[p.role] : '—'}</span></td><td class="num">${p.ip ? fmtNum(p.ip) : '—'}</td>
-        <td class="num kb-pos">${p.kills}</td><td class="num kb-neg">${p.deaths}</td><td class="num">${fmtNum(p.fame)}</td></tr>`).join('')}</tbody>
+        <td><strong>${esc(p.name)}</strong></td><td>${esc(p.guild || '—')}${p.alliance ? ` <span class="kb-sub kb-inline">[${esc(p.alliance)}]</span>` : ''}</td>
+        <td>${p.role ? `<span class="kb-role-tag role-${p.role}">${ROLE_LABEL[p.role]}</span>` : '<span class="kb-sub kb-inline">—</span>'}</td><td class="num">${p.ip ? fmtNum(p.ip) : '—'}</td>
+        <td class="num kb-pos">${p.kills}</td><td class="num kb-neg">${p.deaths}</td><td class="num">${fmtNum(p.fame)}</td></tr>`).join('') || '<tr><td colspan="7" class="kb-empty">No players.</td></tr>'}</tbody>
     </table></div>${pager('players', page, list.length)}</div>`;
 }
 
+// Kills shaped exactly like the killboard feed; fight time under the clock.
 function repKills() {
-  const r = rep.data;
-  const list = r.killList;
+  const list = rep.data.killList.filter((k) => matchesFilter(k.killerGuildId, k.killerAlliance) || matchesFilter(k.victimGuildId, k.victimAlliance));
   const page = Math.min(rep.killsPage, Math.max(0, Math.ceil(list.length / REP_PAGE) - 1));
-  const who = (p) => `<strong>${esc(p.name)}</strong>`;
-  const guildCell = (p) => `<span class="kb-sub kb-inline">${p.alliance ? `[${esc(p.alliance)}] ` : ''}${esc(p.guild || '—')}</span>`;
+  const rows = list.slice(page * REP_PAGE, (page + 1) * REP_PAGE).map((k) => killRowHtml({ ...k, lost: k.silver }, {
+    attrs: `href="#battle-${rep.battleId}" data-rep-kill="${k.id}"`,
+    whenHtml: `<span class="num">${new Date(k.ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span><span>${clock(k.t)} into the fight</span>`,
+  })).join('');
   return `<div class="kb-rep-box"><h3 class="kb-h3">Kills (${list.length})</h3>
-    <div class="kb-table-wrap"><table class="kb-table">
-      <thead><tr><th scope="col">Time</th><th scope="col">Killer</th><th scope="col">Guild</th><th scope="col" class="num">IP</th><th scope="col">Victim</th><th scope="col">Guild</th><th scope="col" class="num">IP</th><th scope="col" class="num">Silver</th><th scope="col" class="num">Fame</th></tr></thead>
-      <tbody>${list.slice(page * REP_PAGE, (page + 1) * REP_PAGE).map((k) => `<tr class="${isOurs(k.killerGuildId) ? 'is-kill-ours' : isOurs(k.victimGuildId) ? 'is-death-ours' : ''}">
-        <td class="num">${clock(k.t)}<span class="kb-sub">${new Date(k.ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span></td>
-        <td>${who(k.killer)}</td><td>${guildCell(k.killer)}</td><td class="num">${k.killer.ip ? fmtNum(k.killer.ip) : '—'}</td>
-        <td>${who(k.victim)}</td><td>${guildCell(k.victim)}</td><td class="num">${k.victim.ip ? fmtNum(k.victim.ip) : '—'}</td>
-        <td class="num"><span class="kb-silver">${fmtNum(k.silver)}</span></td><td class="num"><span class="kb-famev">${fmtNum(k.fame)}</span></td></tr>`).join('')}</tbody>
-    </table></div>${pager('kills', page, list.length)}</div>`;
+    <div class="kb-list">${rows || '<p class="kb-empty-sm">No kills.</p>'}</div>${pager('kills', page, list.length)}</div>`;
 }
 
-// Deaths by role and composition, for the biggest guilds (by players).
-function repRoles() {
+// Parties (players seen in the same party in kills), each listed like a
+// comp: role-coloured rows with the build and who played it.
+function repParties() {
   const r = rep.data;
-  const guilds = r.guilds.filter((g) => r.composition[g.id] && r.composition[g.id].known).slice(0, 6);
-  if (!guilds.length) return '';
-  const totalPlayers = r.guilds.reduce((s, g) => s + g.players, 0) || 1;
-  const totalKills = r.killList.length || 1;
-  const roleCell = (role, c) => `<div class="kb-role${c.deaths ? '' : ' is-calm'}"><span class="kb-role-name">${ROLE_LABEL[role]}</span><span class="kb-role-deaths">${c.deaths}</span><span class="kb-sub">${c.players ? plural(c.players, 'player') : 'none seen'}${c.deaths ? '' : ' · no deaths'}</span></div>`;
-  const deaths = guilds.map((g) => {
-    const c = r.composition[g.id];
-    return `<div class="kb-rep-guildroles"><div class="kb-rep-boxhead"><strong>${esc(g.name)}</strong><span class="kb-sub kb-inline">${plural(g.deaths, 'death')}</span></div>
-      <div class="kb-roles">${r.roles.filter((role) => c.roles[role].players || c.roles[role].deaths).map((role) => roleCell(role, c.roles[role])).join('')}</div></div>`;
-  }).join('');
-  const comp = guilds.map((g, i) => {
-    const c = r.composition[g.id];
-    const share = Math.round((r.killList.filter((k) => k.killerGuildId === g.id).length / totalKills) * 100);
-    return `<div class="kb-rep-box kb-comp${isOurs(g.id) ? ' is-ours' : ''}">
-      <div class="kb-rep-boxhead"><strong>${esc(g.name)}</strong><span class="kb-sub kb-inline">#${i + 1}</span></div>
-      <span class="kb-sub">${Math.round((g.players / totalPlayers) * 100)}% of players · ${plural(g.players, 'player')}${c.known < g.players ? ` (${c.known} seen in kills)` : ''}</span>
-      <div class="kb-comp-roles">${r.roles.filter((role) => c.roles[role].players).map((role) => `<span><span class="kb-sub kb-inline">${ROLE_LABEL[role]}</span> <strong>${c.roles[role].players}</strong></span>`).join('')}</div>
-      <span class="kb-hl-big">${share}%</span><span class="kb-kicker">kill share</span>
+  const parties = r.parties.filter((p) => p.members.some((m) => matchesFilter(m.guildId, m.alliance)));
+  if (!parties.length) return '';
+  const slot = (g, k, label) => itemTile(g[k], label, 30);
+  const memberRow = (m) => {
+    const g = m.gear || {};
+    const w = parseItem(g.main);
+    return `<div class="kb-comp-row role-${m.role || 'unknown'}">
+      <span class="kb-role-tag role-${m.role || 'unknown'}">${m.role ? ROLE_LABEL[m.role] : '?'}</span>
+      <span class="kb-comp-build">${itemTile(g.main, 'Weapon', 38)}<span class="kb-comp-text"><strong>${w ? esc(w.name) : 'Weapon not seen'}</strong><span class="kb-sub kb-inline">${esc(m.name)}</span></span></span>
+      <span class="kb-comp-gear">${slot(g, 'off', 'Off')}${slot(g, 'head', 'Head')}${slot(g, 'chest', 'Chest')}${slot(g, 'shoes', 'Shoes')}${slot(g, 'cape', 'Cape')}</span>
+      <span class="kb-comp-kd"><span class="num"><span class="kb-pos">${m.kills}</span>/<span class="kb-neg">${m.deaths}</span></span>${m.ip ? `<span class="kb-sub">IP ${fmtNum(m.ip)}</span>` : ''}</span>
+    </div>`;
+  };
+  const cards = parties.map((p) => {
+    const roles = r.roles.map((role) => [role, p.members.filter((m) => m.role === role).length]).filter(([, n]) => n);
+    const guilds = [...new Set(p.members.map((m) => m.guild).filter(Boolean))];
+    return `<div class="kb-rep-box kb-party${isOurs(p.guildId) ? ' is-ours' : ''}">
+      <div class="kb-rep-boxhead"><div><strong class="kb-party-name">${esc(p.guild)}${p.seenTogether ? ' party' : ''}</strong>
+        <span class="kb-sub">${plural(p.members.length, 'player')}${guilds.length > 1 ? ` · with ${guilds.filter((n) => n !== p.guild).map(esc).join(', ')}` : ''}${p.seenTogether ? '' : ' · not seen grouped in a kill'}</span></div>
+        <span class="kb-party-roles">${roles.map(([role, n]) => `<span class="kb-role-tag role-${role}">${ROLE_LABEL[role]} ${n}</span>`).join('')}</span></div>
+      <div class="kb-comp-rows">${p.members.map(memberRow).join('')}</div>
     </div>`;
   }).join('');
-  return `<div class="kb-rep-box"><h3 class="kb-h3">Deaths by role</h3><p class="kb-empty-sm">Roles are guessed from each player's weapon (seen when they killed, helped or died).</p>${deaths}</div>
-    <div><h3 class="kb-h3">Composition</h3><div class="kb-rep-comps">${comp}</div></div>`;
-}
-
-function repMatrix() {
-  const r = rep.data;
-  const byGuild = rep.matrixBy === 'guild';
-  const cells = byGuild ? r.whoKilledWhom.guild : r.whoKilledWhom.side;
-  const keys = (byGuild ? r.guilds.map((g) => g.id) : r.sides.map((s) => s.key)).slice(0, 8);
-  const name = (k) => (byGuild ? guildName(k) : sideName(k));
-  const cell = (a, b) => (cells[a] && cells[a][b] ? cells[a][b].kills : 0);
-  const maxCell = Math.max(1, ...keys.flatMap((a) => keys.map((b) => cell(a, b))));
-  return `<div class="kb-rep-box">
-    <div class="kb-rep-boxhead"><h3 class="kb-h3">Who killed whom</h3>
-      <div class="kb-chips" role="group" aria-label="Group by">${['guild', 'side'].map((v) => `<button type="button" class="kb-chip kb-chip-sm" data-rep="matrix" data-v="${v}" aria-pressed="${rep.matrixBy === v}">${v === 'side' ? 'Alliances' : 'Guilds'}</button>`).join('')}</div></div>
-    <div class="kb-table-wrap"><table class="kb-table kb-matrix">
-      <thead><tr><th scope="col">Killer ↓ · Victim →</th>${keys.map((k) => `<th scope="col" class="num">${esc(name(k))}</th>`).join('')}<th scope="col" class="num">Kills</th></tr></thead>
-      <tbody>${keys.map((a) => `<tr><th scope="row">${esc(name(a))}</th>${keys.map((b) => { const v = cell(a, b); return `<td class="num"${v ? ` style="background:color-mix(in srgb, var(--healer) ${Math.round(10 + (v / maxCell) * 40)}%, transparent)"` : ''}>${v || '·'}</td>`; }).join('')}<td class="num"><strong>${keys.reduce((s, b) => s + cell(a, b), 0)}</strong></td></tr>`).join('')}
-      <tr><th scope="row">Deaths</th>${keys.map((b) => `<td class="num"><strong>${keys.reduce((s, a) => s + cell(a, b), 0)}</strong></td>`).join('')}<td></td></tr></tbody>
-    </table></div></div>`;
+  return `<div class="kb-rep-section"><h3 class="kb-h3">Compositions</h3>
+    <p class="kb-empty-sm">Parties are worked out from the killers' groups in Albion's kill list; builds and roles from the gear each player was seen with.</p>${cards}</div>`;
 }
 
 function renderReportBody() {
   const r = rep.data;
   const el = $('kb-rep-body');
   if (!el || !r) return;
-  el.innerHTML = `${repTables()}${repTimeline()}${repHighlights()}${repPlayers()}${repKills()}${repRoles()}${repMatrix()}
+  el.innerHTML = `${repFilterBar()}${repGuilds()}${repHighlights()}${repPlayers()}${repKills()}${repParties()}
     ${r.killListFailed ? `<p class="kb-empty-sm">Albion's servers didn't send every kill this time — close the report and open it again in a minute for the full list.</p>` : ''}`;
+}
+
+function renderReportShell() {
+  const r = rep.data;
+  const el = $('kb-detail');
+  rep.openKill = null;
+  const title = r.sides.slice(0, 3).map((s) => esc(s.name)).join(', ') + (r.sides.length > 3 ? ` +${r.sides.length - 3}` : '');
+  el.innerHTML = `
+    <div class="kb-detail-head kb-rep-head">
+      <h2 class="kb-h2 kb-h2-lg" id="kb-modal-title">${title || 'Battle report'}</h2>
+      <span class="kb-empty-sm">${r.start ? fmtWhen(r.start) : ''}${r.cluster ? ` · ${esc(r.cluster)}` : ''} · ${fmtDuration(r.durationSec)}</span>
+    </div>
+    <div class="kb-rep-chips"><span><strong>${fmtNum(r.players)}</strong> players</span><span><strong class="kb-pos">${fmtNum(r.kills)}</strong> kills</span><span><strong class="kb-famev">${fmtNum(r.fame)}</strong> fame</span></div>
+    <div id="kb-rep-body" class="kb-rep-body"></div>`;
+  renderReportBody();
 }
 
 // The battle report opens in the same pop-up as a kill, made wider.
@@ -630,33 +607,41 @@ async function renderReport() {
   const id = currentBattleId();
   if (!id) { closeModal(); return; }
   openModal(true);
+  if (rep.data && rep.battleId === id) { renderReportShell(); return; }
   el.innerHTML = '<h2 class="kb-h2" id="kb-modal-title">Battle report</h2><p class="kb-empty-sm">Loading the fight from Albion…</p>';
   try {
     const r = await api(`/api/killboard/battles/${encodeURIComponent(id)}`);
     if (currentBattleId() !== id) return;
-    Object.assign(rep, { data: r, playersSort: 'kills', playersDir: -1, playersPage: 0, killsPage: 0, timelineBy: 'side', matrixBy: 'guild' });
-    const title = r.sides.slice(0, 3).map((s) => esc(s.name)).join(', ') + (r.sides.length > 3 ? ` +${r.sides.length - 3}` : '');
-    el.innerHTML = `
-      <div class="kb-detail-head kb-rep-head">
-        <h2 class="kb-h2 kb-h2-lg" id="kb-modal-title">${title || 'Battle report'}</h2>
-        <span class="kb-empty-sm">${r.start ? fmtWhen(r.start) : ''}${r.cluster ? ` · ${esc(r.cluster)}` : ''} · ${fmtDuration(r.durationSec)}</span>
-      </div>
-      <div class="kb-rep-chips"><span><strong>${fmtNum(r.players)}</strong> players</span><span><strong class="kb-pos">${fmtNum(r.kills)}</strong> kills</span><span><strong class="kb-famev">${fmtNum(r.fame)}</strong> fame</span></div>
-      <div id="kb-rep-body" class="kb-rep-body"></div>`;
-    renderReportBody();
+    Object.assign(rep, { data: r, battleId: id, filter: null, playersSort: 'kills', playersDir: -1, playersPage: 0, killsPage: 0 });
+    renderReportShell();
   } catch (err) {
     el.innerHTML = `<h2 class="kb-h2" id="kb-modal-title">Battle report</h2><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }
 }
 
-// Toggles, sorting and paging inside the report.
+// A kill from the report opens in the same pop-up, with a way back.
+async function openReportKill(id) {
+  rep.openKill = id;
+  const el = $('kb-detail');
+  $('kb-modal').scrollTop = 0;
+  await fillKillDetail(el, id, () => rep.openKill === id && currentBattleId() === rep.battleId,
+    '<button type="button" class="kb-chip kb-chip-sm kb-back" data-rep="back">← Back to the battle</button>');
+}
+
+// Toggles, filters, sorting and paging inside the report.
 document.addEventListener('click', (ev) => {
+  const killLink = ev.target.closest('[data-rep-kill]');
+  if (killLink && rep.data) { ev.preventDefault(); openReportKill(killLink.dataset.repKill); return; }
   const b = ev.target.closest('[data-rep]');
   if (!b || !rep.data) return;
   const v = b.dataset.v;
   switch (b.dataset.rep) {
-    case 'timeline': rep.timelineBy = v; break;
-    case 'matrix': rep.matrixBy = v; break;
+    case 'back': renderReportShell(); return;
+    case 'filter':
+      rep.filter = rep.filter && rep.filter.type === b.dataset.type && rep.filter.value === v ? null : { type: b.dataset.type, value: v };
+      rep.playersPage = 0; rep.killsPage = 0;
+      break;
+    case 'filter-clear': rep.filter = null; rep.playersPage = 0; rep.killsPage = 0; break;
     case 'players-page': rep.playersPage = Math.max(0, Number(v)); break;
     case 'kills-page': rep.killsPage = Math.max(0, Number(v)); break;
     case 'sort':
@@ -665,6 +650,13 @@ document.addEventListener('click', (ev) => {
       break;
     default: return;
   }
+  renderReportBody();
+});
+document.addEventListener('change', (ev) => {
+  const sel = ev.target.closest('[data-rep-select="guild"]');
+  if (!sel || !rep.data) return;
+  rep.filter = sel.value ? { type: 'guild', value: sel.value } : null;
+  rep.playersPage = 0; rep.killsPage = 0;
   renderReportBody();
 });
 

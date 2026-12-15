@@ -271,3 +271,45 @@ body.kb-modal-open { overflow: hidden; }
   .kb-hl .kb-gear { grid-template-columns: repeat(3, 34px); }
   .kb-hl .kb-tile { --s: 34px !important; }
 }
+/* report: filter, roles, compositions */
+.kb-rep-hint { margin: 0; }
+.kb-rep-filter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent-dim); font-size: 14px; color: var(--ink); }
+.kb-pick { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ink-dim); cursor: pointer; text-align: left; border-bottom: 1px dashed transparent; }
+.kb-pick.is-strong { color: var(--ink); font-weight: 700; }
+.kb-pick:hover, .kb-pick.is-active { color: var(--accent); border-bottom-color: currentColor; }
+.kb-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kb-role-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; border: 1px solid currentColor; }
+.kb-role-tag.role-tank { color: var(--tank); background: var(--tank-bg); }
+.kb-role-tag.role-healer { color: var(--healer); background: var(--healer-bg); }
+.kb-role-tag.role-support { color: var(--support); background: var(--support-bg); }
+.kb-role-tag.role-dps { color: var(--dps); background: var(--dps-bg); }
+.kb-role-tag.role-battlemount { color: var(--accent); background: var(--accent-dim); }
+.kb-role-tag.role-unknown { color: var(--ink-faint); }
+.kb-rep-section { display: flex; flex-direction: column; gap: 12px; }
+.kb-rep-section > .kb-h3 { margin: 0; }
+.kb-party.is-ours { border-color: var(--accent); }
+.kb-party-name { font-size: 16px; color: var(--ink); }
+.kb-party-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.kb-comp-rows { display: flex; flex-direction: column; gap: 4px; }
+.kb-comp-row {
+  display: grid; grid-template-columns: 92px minmax(0, 1.3fr) auto 72px; gap: 12px; align-items: center;
+  padding: 5px 10px; border-radius: 10px; border-left: 3px solid var(--line-2); background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.kb-comp-row.role-tank { border-left-color: var(--tank); }
+.kb-comp-row.role-healer { border-left-color: var(--healer); }
+.kb-comp-row.role-support { border-left-color: var(--support); }
+.kb-comp-row.role-dps { border-left-color: var(--dps); }
+.kb-comp-row.role-battlemount { border-left-color: var(--accent); }
+.kb-comp-build { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kb-comp-text { display: flex; flex-direction: column; min-width: 0; }
+.kb-comp-text strong { font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kb-comp-gear { display: flex; gap: 4px; }
+.kb-comp-gear .kb-tile.is-empty span { font-size: 8px; }
+.kb-comp-kd { text-align: right; font-size: 13px; display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.kb-comp-row > .kb-role-tag { justify-self: start; }
+.kb-back { align-self: flex-start; margin-bottom: 4px; }
+@media (max-width: 700px) {
+  .kb-comp-row { grid-template-columns: 76px minmax(0, 1fr) 56px; }
+  .kb-comp-gear { grid-column: 2 / -1; grid-row: 2; }
+  .kb-comp-kd { grid-column: 3; grid-row: 1; }
+}

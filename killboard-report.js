@@ -1,16 +1,16 @@
 // killboard-report.js
 // ──────────────────────────────────────────────────────────────────────
 // The full battle report behind the Battleboard pop-up, in the spirit of
-// albionzvz.com: alliance and guild tables (players, kills, deaths,
-// average IP, fame, silver net), a kill timeline, highlight cards, every
-// player, every kill with its estimated silver, deaths by role, who killed
-// whom, and each guild's composition.
+// albionzvz.com: guild table (players, kills, deaths, average IP, fame,
+// silver net), highlight cards, every player, every kill (shaped like the
+// killboard feed, from our guild's point of view) and each party's builds.
 //
 // Sources: Albion's /battles/{id} (everyone in the fight with kills,
 // deaths and fame) and /events/battle/{id} (each kill with the killer's,
-// victim's and up to 4 participants' gear). Gear and item power are only
-// known for players who show up in a kill, so average IP, roles and
-// compositions cover those players. Silver uses killboard-prices.js.
+// victim's and up to 4 participants' gear, and the killer's party).
+// Gear and item power are only known for players who show up in a kill,
+// so average IP, roles and builds cover those players. Silver uses
+// killboard-prices.js.
 // ──────────────────────────────────────────────────────────────────────
 
 const albion = require('./albion-api');
@@ -38,6 +38,8 @@ function roleOf(gear) {
   if (/ARCANESTAFF|ENIGMATIC/.test(w)) return 'support';
   return 'dps';
 }
+
+const roleRank = (r) => (ROLES.includes(r) ? ROLES.indexOf(r) : 99); // unknown last
 
 function gearOf(p) {
   const out = {};
@@ -94,8 +96,19 @@ async function buildReport(raw, events) {
   const start = Date.parse(raw.startTime) || (evs[0] && Date.parse(evs[0].TimeStamp)) || Date.now();
   const end = Date.parse(raw.endTime) || start;
   const side = (p) => ({ name: p.Name, guild: p.GuildName || '', alliance: p.AllianceName || '', ip: Math.round(num(p.AverageItemPower)), main: (gearOf(p).main) || null });
+  const ourId = albion.GUILD_ID;
+  // Each kill from our point of view, like the killboard feed: kill, death,
+  // assist (someone outside the guild got it, members helped) or other.
+  const ourHelpers = (e) => (e.Participants || []).filter((p) => p && p.GuildId === ourId && p.Id !== (e.Killer && e.Killer.Id));
+  const kindOf = (e) => ((e.Killer && e.Killer.GuildId === ourId) ? 'kill' : (e.Victim && e.Victim.GuildId === ourId) ? 'death' : ourHelpers(e).length ? 'assist' : 'other');
   const kills = evs.map((e, i) => ({
     id: e.EventId,
+    kind: kindOf(e),
+    assists: ourHelpers(e).map((p) => p.Name),
+    helper: (() => {
+      const h = ourHelpers(e).sort((a, b) => num(b.DamageDone) - num(a.DamageDone) || num(b.SupportHealingDone) - num(a.SupportHealingDone))[0];
+      return h && kindOf(e) === 'assist' ? side(h) : undefined;
+    })(),
     ts: Date.parse(e.TimeStamp),
     t: Math.max(0, Date.parse(e.TimeStamp) - start),
     fame: num(e.TotalVictimKillFame),
@@ -106,6 +119,8 @@ async function buildReport(raw, events) {
     victimGuildId: (e.Victim && e.Victim.GuildId) || '',
     killerAllianceId: (e.Killer && e.Killer.AllianceId) || '',
     victimAllianceId: (e.Victim && e.Victim.AllianceId) || '',
+    killerAlliance: (e.Killer && e.Killer.AllianceName) || '',
+    victimAlliance: (e.Victim && e.Victim.AllianceName) || '',
     victimGear: gearOf(e.Victim),
     victimRole: roleOf(gearOf(e.Victim)),
   }));
@@ -166,36 +181,39 @@ async function buildReport(raw, events) {
     mostFame: card(mostFame),
   };
 
-  // Who killed whom, by guild and by side (kills and fame).
-  const matrix = (keyOf, nameOf) => {
-    const cells = {};
-    for (const k of kills) {
-      const a = keyOf(k, 'killer'); const b = keyOf(k, 'victim');
-      cells[a] = cells[a] || {};
-      cells[a][b] = cells[a][b] || { kills: 0, fame: 0 };
-      cells[a][b].kills += 1; cells[a][b].fame += k.fame;
-    }
-    return cells;
-  };
-  const whoKilledWhom = {
-    guild: matrix((k, w) => k[`${w}GuildId`]),
-    side: matrix((k, w) => sideKey(k[`${w}AllianceId`], k[`${w}GuildId`])),
-  };
-
-  // Deaths by role and composition, per guild (players whose gear we saw).
-  const roleBlock = () => Object.fromEntries(ROLES.map((r) => [r, { players: 0, deaths: 0 }]));
-  const composition = {};
-  for (const g of guilds) composition[g.id] = { known: 0, roles: roleBlock() };
+  // Parties: players listed together in a kill's GroupMembers (the
+  // killer's party nearby) were in the same party. Linked up across kills;
+  // players never seen in a party are grouped by guild.
+  const parent = new Map();
+  const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const union = (a, b) => { if (!parent.has(a)) parent.set(a, a); if (!parent.has(b)) parent.set(b, b); const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+  for (const e of evs) {
+    const ids = (e.GroupMembers || []).map((m) => m && m.Id).filter((id) => id && players.has(id));
+    if (ids.length) { if (!parent.has(ids[0])) parent.set(ids[0], ids[0]); }
+    for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+  }
+  const groups = new Map();
   for (const p of playerList) {
-    const c = composition[p.guildId];
-    if (!c || !p.role) continue;
-    c.known += 1;
-    c.roles[p.role].players += 1;
+    const key = parent.has(p.id) ? `p:${find(p.id)}` : `g:${p.guildId || p.guild}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
   }
-  for (const k of kills) {
-    const c = composition[k.victimGuildId];
-    if (c && k.victimRole) c.roles[k.victimRole].deaths += 1;
-  }
+  const parties = [...groups.entries()].map(([key, members]) => {
+    const tally = new Map();
+    for (const m of members) tally.set(m.guildId, (tally.get(m.guildId) || 0) + 1);
+    const mainGuild = [...tally.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const g = guildRows.get(mainGuild);
+    return {
+      key,
+      seenTogether: key.startsWith('p:'),
+      guildId: mainGuild,
+      guild: g ? g.name : (members[0].guild || 'No guild'),
+      alliance: g ? g.alliance : (members[0].alliance || ''),
+      members: members
+        .map((m) => ({ id: m.id, name: m.name, guild: m.guild, guildId: m.guildId, alliance: m.alliance, role: m.role, gear: m.gear, kills: m.kills, deaths: m.deaths, ip: m.ip }))
+        .sort((a, b) => roleRank(a.role) - roleRank(b.role) || String((a.gear && a.gear.main) || '~').localeCompare(String((b.gear && b.gear.main) || '~')) || a.name.localeCompare(b.name)),
+    };
+  }).sort((a, b) => b.seenTogether - a.seenTogether || b.members.length - a.members.length);
 
   return {
     id: raw.id,
@@ -209,12 +227,9 @@ async function buildReport(raw, events) {
     sides,
     guilds,
     playerList,
-    killList: kills.map(({ victimGear, killerGuildId, victimGuildId, killerAllianceId, victimAllianceId, victimRole, ...k }) => ({
-      ...k, killerGuildId, victimGuildId, killerSide: sideKey(killerAllianceId, killerGuildId), victimSide: sideKey(victimAllianceId, victimGuildId),
-    })),
+    killList: kills.map(({ victimGear, killerAllianceId, victimAllianceId, victimRole, ...k }) => k),
     highlights,
-    whoKilledWhom,
-    composition,
+    parties,
     roles: ROLES,
   };
 }
