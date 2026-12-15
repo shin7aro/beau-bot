@@ -38,18 +38,33 @@ function setClient(c) {
   client = c;
 }
 
-function findChannel() {
-  if (!client || !client.isReady || !client.isReady()) return null;
+// Channel names here carry decorations ("╏🍆╏beau-bot-phase-de-test"), so
+// the name is matched on its plain letters, digits and dashes.
+function plainName(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+}
+
+// The channel to post in, or { error } saying exactly what's wrong.
+function resolveChannel() {
+  if (!client || !client.isReady || !client.isReady()) return { error: 'The bot is still connecting to Discord — try again in a few seconds.' };
   const guild = client.guilds.cache.get(process.env.GUILD_ID);
-  if (!guild) return null;
+  if (!guild) return { error: "The bot can't see the Discord server." };
+  const wanted = plainName(CHANNEL_NAME);
   const channel = CHANNEL_ID
     ? guild.channels.cache.get(CHANNEL_ID)
-    : guild.channels.cache.find((c) => c.name === CHANNEL_NAME && (c.type === 0 || c.type === 5));
-  if (!channel) return null;
+    : guild.channels.cache.find((c) => (c.type === 0 || c.type === 5) && plainName(c.name) === wanted)
+      || guild.channels.cache.find((c) => (c.type === 0 || c.type === 5) && plainName(c.name).includes(wanted));
+  if (!channel) return { error: `No text channel named #${CHANNEL_NAME} found.` };
   const me = guild.members.me;
   const perms = me ? channel.permissionsFor(me) : null;
-  if (perms && !perms.has(['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles'])) return null;
-  return channel;
+  const needed = { ViewChannel: 'View Channel', SendMessages: 'Send Messages', EmbedLinks: 'Embed Links', AttachFiles: 'Attach Files' };
+  const missing = perms ? Object.keys(needed).filter((p) => !perms.has(p)) : [];
+  if (missing.length) return { error: `The bot is missing ${missing.map((p) => needed[p]).join(', ')} in #${channel.name}.` };
+  return { channel };
+}
+
+function findChannel() {
+  return resolveChannel().channel || null;
 }
 
 function num(n) {
@@ -83,8 +98,8 @@ async function buildMessage(ev, opts = {}) {
 
 // Posts one kill now (the "Post this" button). Returns the channel name.
 async function postEvent(ev, opts = {}) {
-  const channel = findChannel();
-  if (!channel) throw new Error(`The bot can't post in #${CHANNEL_NAME} right now (not connected yet, channel missing, or no permission).`);
+  const { channel, error } = resolveChannel();
+  if (!channel) throw new Error(error);
   await channel.send(await buildMessage(ev, opts));
   return channel.name;
 }
