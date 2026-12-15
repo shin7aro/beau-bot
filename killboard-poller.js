@@ -9,7 +9,7 @@
 //     to see the guild's *deaths*, since the API has no guild-deaths list;
 //   - the guild's lifetime stats, every 10 minutes.
 // Every 2 hours (and right after start if the last one never finished), a slow
-// sweep asks for each member's recent deaths, one member every 2 seconds,
+// sweep reads older pages of the guild's kills, then asks for each member's recent deaths, one member every 2 seconds,
 // to fill anything the feed missed at busy times (and to backfill deaths
 // from before the killboard existed).
 //
@@ -24,6 +24,10 @@ const FEED_MAX_PAGES = 8; // the server-wide feed moves fast at EU prime time
 const GUILD_STATS_EVERY_MS = 10 * 60 * 1000;
 const SWEEP_EVERY_MS = 2 * 60 * 60 * 1000;
 const SWEEP_GAP_MS = 2000;
+const SWEEP_KILL_PAGES = 10; // up to ~500 older guild kills
+// Bump when the sweep starts reading something new, so it runs once right
+// after the deploy instead of waiting for its next slot.
+const SWEEP_VERSION = 2;
 
 let timer = null;
 let ticking = false;
@@ -101,11 +105,25 @@ async function sweepMembers() {
   sweeping = true;
   try {
     await store.setMeta({ sweep: { ...(await store.getState()).sweep, lastRunAt: Date.now() } });
+    // Older guild kills: the 30-second poll only reads the newest page.
+    let added = 0;
+    for (let page = 0; page < SWEEP_KILL_PAGES; page++) {
+      let kills;
+      try {
+        kills = await albion.guildKills(page * 51, 51);
+      } catch (err) {
+        console.warn(`Killboard sweep: guild kills page ${page + 1} failed —`, err.message);
+        break;
+      }
+      if (!Array.isArray(kills) || !kills.length) break;
+      added += await store.addEvents(kills, albion.GUILD_ID);
+      if (kills.length < 51) break;
+      await new Promise((r) => setTimeout(r, SWEEP_GAP_MS));
+    }
     const members = await albion.guildMembers();
     if (Array.isArray(members) && members.length) {
       await store.setMeta({ sweep: { ...(await store.getState()).sweep, members: members.length } });
     }
-    let added = 0;
     for (const m of members || []) {
       if (!m || !m.Id) continue;
       try {
@@ -115,7 +133,7 @@ async function sweepMembers() {
       }
       await new Promise((r) => setTimeout(r, SWEEP_GAP_MS));
     }
-    await store.setMeta({ sweep: { lastRunAt: Date.now(), lastDoneAt: Date.now(), lastAdded: added, members: (members || []).length } });
+    await store.setMeta({ sweep: { v: SWEEP_VERSION, lastRunAt: Date.now(), lastDoneAt: Date.now(), lastAdded: added, members: (members || []).length } });
     console.log(`Killboard sweep done — ${added} new events from ${(members || []).length} members`);
   } catch (err) {
     console.warn('Killboard sweep failed —', err.message);
@@ -130,7 +148,7 @@ async function maybeSweep() {
     const { sweep } = st;
     // Also re-run a sweep that a restart cut short (started but never finished).
     const unfinished = sweep && sweep.lastRunAt && (!sweep.lastDoneAt || sweep.lastDoneAt < sweep.lastRunAt);
-    if (st.needsSweep || !sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) {
+    if (st.needsSweep || (sweep && sweep.lastDoneAt && sweep.v !== SWEEP_VERSION) || !sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) {
       st.needsSweep = false;
       sweepMembers();
     }
