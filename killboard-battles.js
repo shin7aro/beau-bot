@@ -74,12 +74,17 @@ async function battleReport(id) {
   // Every kill of the fight, in our compact form (from the guild's point of
   // view when it's involved; neutral otherwise).
   const kills = [];
+  let killListFailed = false;
   for (let page = 0; page < REPORT_EVENT_PAGES; page++) {
     let events;
     try {
       events = await albion.battleEvents(id, page * 51, 51);
-    } catch {
-      break; // the report still works without the kill list
+    } catch (err) {
+      // The report still works without the kill list; it just isn't cached
+      // so the next open tries again.
+      killListFailed = true;
+      console.warn(`Killboard: kill list for battle ${id} failed: ${err.message}`);
+      break;
     }
     if (!Array.isArray(events) || !events.length) break;
     for (const e of events) {
@@ -101,8 +106,9 @@ async function battleReport(id) {
       .map((p) => ({ id: p.id, name: p.name, kills: num(p.kills), deaths: num(p.deaths), fame: num(p.killFame) }))
       .sort((a, b) => b.fame - a.fame || b.kills - a.kills),
     killList: kills,
+    killListFailed,
   };
-  reportCache.set(String(id), { at: Date.now(), report });
+  if (!killListFailed) reportCache.set(String(id), { at: Date.now(), report });
   if (reportCache.size > REPORT_CACHE_MAX) reportCache.delete(reportCache.keys().next().value);
   return report;
 }

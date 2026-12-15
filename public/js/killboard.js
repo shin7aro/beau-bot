@@ -308,7 +308,7 @@ async function renderReport() {
           <span class="kb-arrow" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
           ${sideHtml(e.victim, 'r')}
           <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span></span>
-        </div>`).join('') || '<p class="kb-empty-sm">Albion didn\'t return the kill list for this fight.</p>'}</div>`;
+        </div>`).join('') || `<p class="kb-empty-sm">${r.killListFailed ? "Albion's servers didn't send the kill list this time. Close the report and open it again in a minute." : "Albion didn't return the kill list for this fight."}</p>`}</div>`;
   } catch (err) {
     el.innerHTML = `<div class="kb-report-head"><h2 class="kb-h2">Battle report</h2><a class="kb-link" href="#battles">Close</a></div><p class="kb-empty-sm">${esc(err.message)}</p>`;
   }
