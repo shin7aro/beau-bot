@@ -56,6 +56,14 @@ function sortEvents(events) {
   return events.sort((a, b) => b.ts - a.ts || b.id - a.id);
 }
 
+// Every day key in the 45-day window (plus any listed in meta), so a meta
+// copy written by another server instance can never hide a day.
+function windowDays(extra) {
+  const days = new Set(extra || []);
+  for (let i = 0; i <= MAX_AGE_DAYS + 1; i++) days.add(dayOf(Date.now() - i * 864e5));
+  return [...days];
+}
+
 async function load() {
   if (state) return state;
   if (!loading) {
@@ -63,35 +71,58 @@ async function load() {
       const meta = await storage.loadJSON(META_KEY, META_PATH);
       const next = emptyState();
       for (const f of META_FIELDS) if (meta && meta[f] !== undefined) next[f] = meta[f];
-      if (!Array.isArray(next.days)) next.days = [];
+      const days = windowDays(Array.isArray(next.days) ? next.days : []);
+      const [legacy, ...blobs] = await Promise.all([
+        storage.loadJSON(LEGACY_KEY, LEGACY_PATH),
+        ...days.map((d) => storage.loadJSON(dayKey(d), dayPath(d))),
+      ]);
+      const byId = new Map();
+      for (const b of blobs) for (const e of (b && Array.isArray(b.events) ? b.events : [])) byId.set(e.id, e);
+      const legacyEvents = legacy && Array.isArray(legacy.events) ? legacy.events : [];
+      let moved = 0;
+      for (const e of legacyEvents) if (!byId.has(e.id)) { byId.set(e.id, e); moved += 1; }
+      next.events = sortEvents([...byId.values()]);
+      next.days = [...new Set(next.events.map((e) => dayOf(e.ts)))].sort();
+      state = next;
 
-      if (!meta || !Array.isArray(meta.days)) {
-        // First start on day keys: move the old single blob over.
-        const legacy = await storage.loadJSON(LEGACY_KEY, LEGACY_PATH);
-        next.events = sortEvents(Array.isArray(legacy && legacy.events) ? legacy.events : []);
-        next.needsSweep = true; // re-read members' deaths the old blob may have lost
-        state = next;
-        const days = [...new Set(state.events.map((e) => dayOf(e.ts)))];
-        await Promise.all(days.map((d) => saveDay(d)));
-        state.days = days.sort();
+      if (legacy && legacy.events) {
+        // The old single blob: fold it into day keys once, then remove it,
+        // and have the next sweep re-read anything it may have lost.
+        await Promise.all([...new Set(legacyEvents.map((e) => dayOf(e.ts)))].map((d) => saveDay(d)));
         await storage.saveJSON(META_KEY, META_PATH, metaValue());
         storage.deleteJSONBestEffort(LEGACY_KEY, LEGACY_PATH);
-        console.log(`Killboard: moved ${state.events.length} events into ${days.length} day keys`);
-        return state;
+        state.needsSweep = true;
+        console.log(`Killboard: moved ${moved} events from the old blob into day keys`);
       }
-
-      const blobs = await Promise.all(next.days.map((d) => storage.loadJSON(dayKey(d), dayPath(d))));
-      next.events = sortEvents(blobs.flatMap((b) => (b && Array.isArray(b.events) ? b.events : [])));
-      state = next;
       return state;
     })().catch((err) => { loading = null; state = null; throw err; });
   }
   return loading;
 }
 
-function saveDay(day) {
-  const events = state.events.filter((e) => dayOf(e.ts) === day);
-  return storage.saveJSONBestEffort(dayKey(day), dayPath(day), { events });
+// Saves one day, merged with what's already stored for it: during a deploy
+// the old and new server run side by side for a moment, and a plain
+// overwrite from either would drop the events only the other one has.
+// Events found only in storage are taken into memory too.
+async function saveDay(day) {
+  const key = dayKey(day);
+  const mine = () => state.events.filter((e) => dayOf(e.ts) === day);
+  try {
+    await storage.updateJSON(key, dayPath(day), (data) => {
+      const stored = Array.isArray(data.events) ? data.events : [];
+      const known = new Set(state.events.map((e) => e.id));
+      const cutoff = Date.now() - MAX_AGE_DAYS * 864e5;
+      const theirs = stored.filter((e) => !known.has(e.id) && e.ts >= cutoff);
+      if (theirs.length) {
+        state.events.push(...theirs);
+        sortEvents(state.events);
+      }
+      data.events = sortEvents(mine());
+    });
+  } catch (err) {
+    // Couldn't read-merge-write right now; keep retrying the in-memory copy.
+    storage.saveJSONBestEffort(key, dayPath(day), { events: mine() });
+  }
 }
 
 function metaValue() {
