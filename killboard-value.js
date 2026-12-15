@@ -98,8 +98,49 @@ async function backfillInventories() {
   }
 }
 
+// Battle sizes: Albion lists at most 4 participants per kill, so for a kill
+// that's part of a battle the feed shows the battle's total player count
+// instead (from /battles/{id}). Fetched once per battle, and refreshed a
+// few times while the fight may still be growing (first 30 minutes).
+const BATTLE_GROWING_MS = 30 * 60 * 1000;
+const BATTLE_REFRESH_MS = 5 * 60 * 1000;
+const BATTLES_PER_RUN = 20;
+let sizing = false;
+
+async function fillBattleSizes() {
+  if (sizing) return;
+  sizing = true;
+  try {
+    const { events } = await store.getState();
+    const now = Date.now();
+    const stale = events.filter((e) => e.battleId && (
+      typeof e.battlePlayers !== 'number' ||
+      (e.battlePlayersAt - e.ts < BATTLE_GROWING_MS && now - e.battlePlayersAt > BATTLE_REFRESH_MS)));
+    const battleIds = [...new Set(stale.map((e) => e.battleId))].slice(0, BATTLES_PER_RUN);
+    for (const id of battleIds) {
+      let count = null;
+      try {
+        const b = await albion.battle(id);
+        count = Object.keys((b && b.players) || {}).length || null;
+      } catch (err) {
+        if (err.status === 404) count = 0; // Albion has no record: fall back to the kill's own count
+      }
+      if (count !== null) {
+        const at = Date.now();
+        await store.patchEvents(events.filter((e) => e.battleId === id).map((e) => ({ id: e.id, battlePlayers: count, battlePlayersAt: at })));
+      }
+      await new Promise((r) => setTimeout(r, INVENTORY_GAP_MS));
+    }
+  } catch (err) {
+    console.warn('Killboard value: battle sizes failed —', err.message);
+  } finally {
+    sizing = false;
+  }
+}
+
 function tick() {
   backfillInventories();
+  fillBattleSizes();
   // New kills go to Discord once valued (see killboard-discord.js).
   return valueReady().then(() => require('./killboard-discord').autoPost());
 }
@@ -110,4 +151,4 @@ function start() {
   setTimeout(tick, 20000);
 }
 
-module.exports = { start, tick, valueReady, backfillInventories, victimEntries, status };
+module.exports = { start, tick, fillBattleSizes, valueReady, backfillInventories, victimEntries, status };

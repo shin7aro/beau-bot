@@ -2072,7 +2072,7 @@ router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res
   const light = (p) => ({ id: p.id, name: p.name, guild: p.guild, alliance: p.alliance, ip: p.ip, main: p.gear.main || null });
   const guildName = (s.guild && s.guild.name) || 'Rise Of Dahalo';
   res.json({
-    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, lost: typeof e.lost === 'number' ? e.lost : null, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
+    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, lost: typeof e.lost === 'number' ? e.lost : null, battlePlayers: e.battlePlayers || null, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
     total: matches.length,
     hasMore: matches.length > page.length,
   });

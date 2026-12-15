@@ -158,6 +158,13 @@ function assistLine(names) {
   return `<span class="kb-with">Assisted by ${shown}${names.length > 4 ? ` +${names.length - 4}` : ''}</span>`;
 }
 
+// Players in the fight: the battle's total when the kill is part of one
+// (Albion lists at most 4 participants per kill), otherwise the kill's
+// participants plus the victim.
+function playerCount(e) {
+  return e.battlePlayers || (Number(e.players) || 1) + 1;
+}
+
 function renderEvents() {
   const list = $('kb-list');
   if (!kb.events.length) {
@@ -167,7 +174,7 @@ function renderEvents() {
     const openId = currentKillId();
     list.innerHTML = kb.events.map((e) => `
       <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(e.kind === 'assist' && e.helper ? `${e.helper.name} helped kill ${e.victim.name}, killed by ${e.killer.name}, ${fmtNum(e.fame)} fame` : `${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`)}">
-        <span class="kb-when"><span class="num">${fmtWhen(e.ts)}</span><span>${plural(e.players, 'player')}</span></span>
+        <span class="kb-when"><span class="num">${fmtWhen(e.ts)}</span><span>${plural(playerCount(e), 'player')}</span></span>
         ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
         <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
         ${sideHtml(e.victim, 'r')}
