@@ -2072,18 +2072,9 @@ router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res
     events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
     total: matches.length,
     hasMore: matches.length > page.length,
-    // Leaderboards over everything that matched the filters (not just this page).
-    topKillers: tally(matches.filter((e) => e.kind === 'kill').map((e) => e.killer.name)),
-    topPlayers: playerBoard(matches, guildName),
-    topWeapons: tally(matches.filter((e) => e.kind === 'kill' && e.killer.gear.main).map((e) => baseItem(e.killer.gear.main))),
-    topVictims: tally(matches.filter((e) => e.kind === 'death').map((e) => e.victim.name)),
   });
 });
 
-function baseItem(gear) {
-  // "T6_2H_BOW_HELL@2:3" → "2H_BOW_HELL" (what the page maps to a weapon name)
-  return String(gear).split(':')[0].replace(/^T\d+_/, '').replace(/@\d+$/, '');
-}
 // Names of guild members who helped on a kill without landing the final
 // blow. Events saved before helpers were flagged fall back to the guild name.
 function ourHelpers(e, guildName) {
@@ -2097,21 +2088,6 @@ function leadHelper(e, guildName) {
   if (!ours.length) return null;
   const h = ours.slice().sort((a, b) => (b.damage - a.damage) || (b.healing - a.healing))[0];
   return { id: h.id || '', name: h.name, guild: h.guild, alliance: h.alliance || '', ip: h.ip || 0, main: h.main || null };
-}
-// Per-member kills (final blows) and assists over the matched events.
-function playerBoard(events, guildName, limit = 8) {
-  const board = new Map();
-  const row = (name) => { if (!board.has(name)) board.set(name, { name, kills: 0, assists: 0 }); return board.get(name); };
-  for (const e of events) {
-    if (e.kind === 'kill') row(e.killer.name).kills += 1;
-    for (const n of ourHelpers(e, guildName)) row(n).assists += 1;
-  }
-  return [...board.values()].sort((a, b) => b.kills - a.kills || b.assists - a.assists).slice(0, limit);
-}
-function tally(list, limit = 8) {
-  const counts = new Map();
-  for (const v of list) counts.set(v, (counts.get(v) || 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, count]) => ({ name, count }));
 }
 
 router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req, res) => {

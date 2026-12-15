@@ -90,7 +90,6 @@ function parseItem(gear) {
 function prettyId(base) {
   return base.replace(/^(MAIN|2H|OFF|HEAD|ARMOR|SHOES|BAG|CAPE|MOUNT|POTION|MEAL)_/, '').toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
-function weaponNameFromBase(base) { return ITEM_NAMES[base] || prettyId(base); }
 function itemTile(gear, label, size = 44) {
   const it = parseItem(gear);
   if (!it) return `<span class="kb-tile is-empty" style="--s:${size}px" title="${esc(label)}: empty"><span>${esc(label)}</span></span>`;
@@ -100,21 +99,9 @@ function itemTile(gear, label, size = 44) {
 }
 
 /* ---------- header stats ---------- */
-function renderStats() {
+// Only the status line now (the totals strip was removed).
+function renderStatus() {
   const s = kb.summary || {};
-  const g = s.guild || {};
-  const founded = g.founded ? new Date(g.founded).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '—';
-  const stat = (label, value, accent) => `<div class="kb-stat"><span class="kb-kicker">${label}</span><span class="kb-stat-v${accent ? ' is-accent' : ''}">${value}</span></div>`;
-  const week = s.week || {};
-  $('kb-stats').innerHTML =
-    stat('Kill fame', g.killFame != null ? fmtBig(g.killFame) : '—', true) +
-    stat('Death fame', g.deathFame != null ? fmtBig(g.deathFame) : '—') +
-    stat('Kills', g.kills != null ? fmtNum(g.kills) : '—') +
-    stat('Deaths', g.deaths != null ? fmtNum(g.deaths) : '—') +
-    stat('Members', g.members != null ? fmtNum(g.members) : '—') +
-    stat('Founded', founded) +
-    `<div class="kb-stat kb-stat-week"><span class="kb-kicker">Last 7 days</span><span class="kb-week"><strong>${week.kills || 0}</strong> kills · <strong>${week.assists || 0}</strong> assists · <strong>${week.deaths || 0}</strong> deaths</span></div>`;
-
   let status = `Live from Albion's official kill feed. Last checked ${ago(s.lastPollAt)}. Times are in your local time.`;
   if (!s.lastPollAt) status = "Collecting the first kills from Albion's servers — this takes a minute or two after a restart.";
   else if (s.lastPollError) status = `Albion's servers had trouble on the last check (${ago(s.lastPollAt)}). Showing what's been saved so far.`;
@@ -131,9 +118,7 @@ async function loadEvents({ append = false } = {}) {
     const data = await api(`/api/killboard/events?${params}`);
     kb.events = append ? kb.events.concat(data.events) : data.events;
     kb.hasMore = data.hasMore;
-    if (!append) { kb.topPlayers = data.topPlayers || []; kb.topKillers = data.topKillers; kb.topWeapons = data.topWeapons; kb.topVictims = data.topVictims; }
     renderEvents();
-    renderTops();
   } catch (err) {
     $('kb-list').innerHTML = `<p class="kb-empty">${esc(err.message)}</p>`;
   } finally {
@@ -187,29 +172,6 @@ function renderEvents() {
       </a>`).join('');
   }
   $('kb-more').hidden = !kb.hasMore;
-}
-
-function renderTops() {
-  const box = (title, items, fmt) => `
-    <h2 class="kb-h2">${title}</h2>
-    ${items && items.length ? `<div class="kb-bars">${items.map((t) => `
-      <div class="kb-bar-row"><span class="kb-bar-name">${esc(fmt ? fmt(t.name) : t.name)}</span>
-        <span class="kb-bar"><span style="width:${Math.round((t.count / items[0].count) * 100)}%"></span></span>
-        <span class="num">${t.count}</span></div>`).join('')}</div>` : '<p class="kb-empty-sm">Nothing yet for these filters.</p>'}`;
-  // Members by final blows, with assists alongside (both bars on one scale).
-  const players = (list) => {
-    const max = Math.max(1, ...(list || []).map((p) => p.kills + p.assists));
-    return `
-    <div class="kb-h2-row"><h2 class="kb-h2">Top players</h2><span class="kb-legend"><span class="kb-key is-kill"></span>Kills <span class="kb-key is-assist"></span>Assists</span></div>
-    ${list && list.length ? `<div class="kb-bars">${list.map((p) => `
-      <div class="kb-bar-row kb-bar-row-ka" title="${esc(`${p.name}: ${plural(p.kills, 'kill')}, ${plural(p.assists, 'assist')}`)}"><span class="kb-bar-name">${esc(p.name)}</span>
-        <span class="kb-bar kb-bar-split"><span class="is-kill" style="width:${(p.kills / max) * 100}%"></span><span class="is-assist" style="width:${(p.assists / max) * 100}%"></span></span>
-        <span class="num">${p.kills}</span><span class="num kb-dim">${p.assists}</span></div>`).join('')}</div>` : '<p class="kb-empty-sm">Nothing yet for these filters.</p>'}`;
-  };
-  const deathsOnly = kb.kind === 'death';
-  $('kb-top-people').innerHTML = deathsOnly ? box('Died most', kb.topVictims) : players(kb.topPlayers);
-  $('kb-top-weapons').innerHTML = box('Weapons that got kills', kb.topWeapons, weaponNameFromBase);
-  $('kb-top-weapons').hidden = deathsOnly;
 }
 
 /* ---------- kill detail ---------- */
@@ -383,7 +345,7 @@ async function init() {
   kb.summary = summary;
   $('kb-loading-view').style.display = 'none';
   $('kb-app').style.display = '';
-  renderStats();
+  renderStatus();
   syncChips();
 
   document.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { kb.kind = b.dataset.kind; syncChips(); loadEvents(); }));
@@ -411,7 +373,7 @@ async function init() {
   // on the same schedule). The feed only refreshes when no filter paging
   // is in progress, so "Load older" results aren't thrown away.
   setInterval(async () => {
-    try { kb.summary = await api('/api/killboard/summary'); renderStats(); } catch { /* keep the last one */ }
+    try { kb.summary = await api('/api/killboard/summary'); renderStatus(); } catch { /* keep the last one */ }
     if (viewFromHash() === 'kills' && kb.events.length <= 100) loadEvents();
   }, 60000);
 }
