@@ -113,7 +113,7 @@ function renderStats() {
     stat('Deaths', g.deaths != null ? fmtNum(g.deaths) : '—') +
     stat('Members', g.members != null ? fmtNum(g.members) : '—') +
     stat('Founded', founded) +
-    `<div class="kb-stat kb-stat-week"><span class="kb-kicker">Last 7 days</span><span class="kb-week"><strong>${week.kills || 0}</strong> kills · <strong>${week.deaths || 0}</strong> deaths</span></div>`;
+    `<div class="kb-stat kb-stat-week"><span class="kb-kicker">Last 7 days</span><span class="kb-week"><strong>${week.kills || 0}</strong> kills · <strong>${week.assists || 0}</strong> assists · <strong>${week.deaths || 0}</strong> deaths</span></div>`;
 
   let status = `Live from Albion's official kill feed. Last checked ${ago(s.lastPollAt)}. Times are in your local time.`;
   if (!s.lastPollAt) status = "Collecting the first kills from Albion's servers — this takes a minute or two after a restart.";
@@ -131,7 +131,7 @@ async function loadEvents({ append = false } = {}) {
     const data = await api(`/api/killboard/events?${params}`);
     kb.events = append ? kb.events.concat(data.events) : data.events;
     kb.hasMore = data.hasMore;
-    if (!append) { kb.topKillers = data.topKillers; kb.topWeapons = data.topWeapons; kb.topVictims = data.topVictims; }
+    if (!append) { kb.topPlayers = data.topPlayers || []; kb.topKillers = data.topKillers; kb.topWeapons = data.topWeapons; kb.topVictims = data.topVictims; }
     renderEvents();
     renderTops();
   } catch (err) {
@@ -153,6 +153,13 @@ function sideHtml(p, align) {
   return `<span class="kb-side-${align}">${align === 'l' ? tile + text : text + tile}</span>`;
 }
 
+// "Assisted by A, B, C +2" under a row, for guild members who helped.
+function assistLine(names) {
+  if (!names || !names.length) return '';
+  const shown = names.slice(0, 4).map(esc).join(', ');
+  return `<span class="kb-with">Assisted by ${shown}${names.length > 4 ? ` +${names.length - 4}` : ''}</span>`;
+}
+
 function renderEvents() {
   const list = $('kb-list');
   if (!kb.events.length) {
@@ -161,12 +168,13 @@ function renderEvents() {
   } else {
     const openId = currentKillId();
     list.innerHTML = kb.events.map((e) => `
-      <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(`${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame`)}">
+      <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(`${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`)}">
         <span class="kb-when"><span class="num">${fmtWhen(e.ts)}</span><span>${plural(e.players, 'player')}</span></span>
         ${sideHtml(e.killer, 'l')}
-        <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind === 'kill' ? 'kill' : 'death'}</span></span>
+        <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
         ${sideHtml(e.victim, 'r')}
         <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span><span>kill fame</span></span>
+        ${assistLine(e.assists)}
       </a>`).join('');
   }
   $('kb-more').hidden = !kb.hasMore;
@@ -179,8 +187,18 @@ function renderTops() {
       <div class="kb-bar-row"><span class="kb-bar-name">${esc(fmt ? fmt(t.name) : t.name)}</span>
         <span class="kb-bar"><span style="width:${Math.round((t.count / items[0].count) * 100)}%"></span></span>
         <span class="num">${t.count}</span></div>`).join('')}</div>` : '<p class="kb-empty-sm">Nothing yet for these filters.</p>'}`;
+  // Members by final blows, with assists alongside (both bars on one scale).
+  const players = (list) => {
+    const max = Math.max(1, ...(list || []).map((p) => p.kills + p.assists));
+    return `
+    <div class="kb-h2-row"><h2 class="kb-h2">Top players</h2><span class="kb-legend"><span class="kb-key is-kill"></span>Kills <span class="kb-key is-assist"></span>Assists</span></div>
+    ${list && list.length ? `<div class="kb-bars">${list.map((p) => `
+      <div class="kb-bar-row kb-bar-row-ka" title="${esc(`${p.name}: ${plural(p.kills, 'kill')}, ${plural(p.assists, 'assist')}`)}"><span class="kb-bar-name">${esc(p.name)}</span>
+        <span class="kb-bar kb-bar-split"><span class="is-kill" style="width:${(p.kills / max) * 100}%"></span><span class="is-assist" style="width:${(p.assists / max) * 100}%"></span></span>
+        <span class="num">${p.kills}</span><span class="num kb-dim">${p.assists}</span></div>`).join('')}</div>` : '<p class="kb-empty-sm">Nothing yet for these filters.</p>'}`;
+  };
   const deathsOnly = kb.kind === 'death';
-  $('kb-top-people').innerHTML = deathsOnly ? box('Died most', kb.topVictims) : box('Most kills', kb.topKillers);
+  $('kb-top-people').innerHTML = deathsOnly ? box('Died most', kb.topVictims) : players(kb.topPlayers);
   $('kb-top-weapons').innerHTML = box('Weapons that got kills', kb.topWeapons, weaponNameFromBase);
   $('kb-top-weapons').hidden = deathsOnly;
 }
@@ -209,7 +227,7 @@ async function renderDetail() {
     const e = await api(`/api/killboard/events/${encodeURIComponent(id)}`);
     if (currentKillId() !== id) return;
     el.innerHTML = `
-      <h2 class="kb-h2">${e.kind === 'kill' ? 'Our kill' : e.kind === 'death' ? 'Our death' : 'Kill'}</h2>
+      <h2 class="kb-h2">${({ kill: 'Our kill', death: 'Our death', assist: 'Our assist' })[e.kind] || 'Kill'}</h2>
       <div class="kb-detail-sides">
         <div class="kb-detail-side">
           <strong>${esc(e.killer.name)}</strong>
@@ -223,7 +241,7 @@ async function renderDetail() {
         </div>
       </div>
       <p class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame · ${plural(e.players, 'player')} involved</p>
-      ${e.helpers && e.helpers.length ? `<div class="kb-helpers"><span class="kb-kicker">Helped</span>${e.helpers.map((h) => `<span>${esc(h.name)}${h.guild ? ` <span class="kb-guild">(${esc(h.guild)})</span>` : ''}</span>`).join('')}</div>` : ''}
+      ${e.helpers && e.helpers.length ? `<div class="kb-helpers"><span class="kb-kicker">Helped</span>${e.helpers.map((h) => `<span${h.ours || h.guild === 'Rise Of Dahalo' ? ' class="is-ours"' : ''}>${esc(h.name)}${h.guild ? ` <span class="kb-guild">(${esc(h.guild)})</span>` : ''}</span>`).join('')}</div>` : ''}
       ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
     // On phones the detail sits under the long feed, so bring it into view.
     if (window.matchMedia('(max-width: 900px)').matches) el.scrollIntoView({ behavior: 'smooth', block: 'start' });

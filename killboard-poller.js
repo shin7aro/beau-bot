@@ -9,7 +9,7 @@
 //     to see the guild's *deaths*, since the API has no guild-deaths list;
 //   - the guild's lifetime stats, every 10 minutes.
 // Every 2 hours (and right after start if the last one never finished), a slow
-// sweep reads older pages of the guild's kills, then asks for each member's recent deaths, one member every 2 seconds,
+// sweep reads older pages of the guild's kills and its recent battles' kills (for assists), then asks for each member's recent deaths, one member every 2 seconds,
 // to fill anything the feed missed at busy times (and to backfill deaths
 // from before the killboard existed).
 //
@@ -25,9 +25,10 @@ const GUILD_STATS_EVERY_MS = 10 * 60 * 1000;
 const SWEEP_EVERY_MS = 2 * 60 * 60 * 1000;
 const SWEEP_GAP_MS = 2000;
 const SWEEP_KILL_PAGES = 10; // up to ~500 older guild kills
+const SWEEP_BATTLE_PAGES = 4; // kills per battle: up to ~200
 // Bump when the sweep starts reading something new, so it runs once right
 // after the deploy instead of waiting for its next slot.
-const SWEEP_VERSION = 3;
+const SWEEP_VERSION = 4;
 
 let timer = null;
 let ticking = false;
@@ -119,6 +120,25 @@ async function sweepMembers() {
       added += await store.addEvents(kills, albion.GUILD_ID);
       if (kills.length < 51) break;
       await new Promise((r) => setTimeout(r, SWEEP_GAP_MS));
+    }
+    // Kills from the guild's recent battles: the only place, besides the
+    // live feed, to see kills where members helped but someone outside the
+    // guild got the final blow (assists).
+    try {
+      const battles = await albion.guildBattles(0, 50);
+      for (const b of Array.isArray(battles) ? battles : []) {
+        const ours = b && b.guilds && b.guilds[albion.GUILD_ID];
+        if (!ours || !b.totalKills) continue;
+        for (let page = 0; page < SWEEP_BATTLE_PAGES; page++) {
+          const events = await albion.battleEvents(b.id, page * 51, 51);
+          if (!Array.isArray(events) || !events.length) break;
+          added += await store.addEvents(events, albion.GUILD_ID);
+          await new Promise((r) => setTimeout(r, SWEEP_GAP_MS));
+          if (events.length < 51) break;
+        }
+      }
+    } catch (err) {
+      console.warn('Killboard sweep: battles failed —', err.message);
     }
     const members = await albion.guildMembers();
     if (Array.isArray(members) && members.length) {

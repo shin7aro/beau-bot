@@ -178,12 +178,18 @@ function compactEvent(e, guildId) {
   if (!e || !e.EventId || !e.Killer || !e.Victim) return null;
   const killer = compactPlayer(e.Killer);
   const victim = compactPlayer(e.Victim);
-  const ours = killer.guildId === guildId ? 'kill' : victim.guildId === guildId ? 'death' : null;
+  const others = (e.Participants || []).filter((p) => p && p.Id !== killer.id);
+  const ourHelp = others.some((p) => p.GuildId === guildId);
+  // kill: one of ours landed the final blow; death: one of ours died;
+  // assist: someone outside the guild got the kill, but members helped.
+  const ours = killer.guildId === guildId ? 'kill' : victim.guildId === guildId ? 'death' : ourHelp ? 'assist' : null;
   if (!ours) return null;
-  const helpers = (e.Participants || [])
-    .filter((p) => p && p.Id !== killer.id)
-    .slice(0, 12)
-    .map((p) => ({ name: p.Name, guild: p.GuildName || '', damage: Math.round(Number(p.DamageDone) || 0), healing: Math.round(Number(p.SupportHealingDone) || 0) }));
+  // Every helper from the guild (they get assist credit), then others up to 12.
+  const toHelper = (p) => ({ name: p.Name, guild: p.GuildName || '', ours: p.GuildId === guildId, damage: Math.round(Number(p.DamageDone) || 0), healing: Math.round(Number(p.SupportHealingDone) || 0) });
+  const helpers = [
+    ...others.filter((p) => p.GuildId === guildId),
+    ...others.filter((p) => p.GuildId !== guildId).slice(0, 12),
+  ].map(toHelper);
   return {
     id: e.EventId,
     ts: Date.parse(e.TimeStamp) || Date.now(),
