@@ -203,3 +203,12 @@ body.kb-modal-open { overflow: hidden; }
   .kb-gear { grid-template-columns: repeat(3, 40px); gap: 4px; }
   .kb-detail-sides .kb-tile { --s: 40px !important; }
 }
+
+/* battleboard: one panel per PVP event */
+.kb-battle-events { display: flex; flex-direction: column; gap: 16px; }
+.kb-battle-note { margin: 0; color: var(--ink-dim); font-size: 14px; }
+.kb-pvp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 20px; flex-wrap: wrap; }
+.kb-pvp-when { font-size: 13px; margin-top: 2px; }
+.kb-pvp-sum { font-size: 14px; color: var(--ink-dim); }
+.kb-live { color: var(--dps); font-weight: 700; }
+#kb-battle-view:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }

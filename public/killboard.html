@@ -103,27 +103,8 @@
 
     <!-- BATTLEBOARD -->
     <div id="kb-battle-view" role="tabpanel" aria-labelledby="kb-tab-battles" hidden>
-      <section class="kb-panel kb-battles" aria-label="Battles">
-        <div class="kb-filters">
-          <div class="kb-chips" role="group" aria-label="Which fights">
-            <button type="button" class="kb-chip" data-bkills="0">Fights we were in</button>
-            <button type="button" class="kb-chip" data-bkills="1">Only fights we got kills in</button>
-          </div>
-          <span class="kb-sep" aria-hidden="true"></span>
-          <div class="kb-chips" role="group" aria-label="Fight size">
-            <button type="button" class="kb-chip" data-bsize="0">Any size</button>
-            <button type="button" class="kb-chip" data-bsize="10">10+ players</button>
-            <button type="button" class="kb-chip" data-bsize="20">20+</button>
-            <button type="button" class="kb-chip" data-bsize="50">50+</button>
-          </div>
-        </div>
-        <div class="kb-table-wrap">
-          <table class="kb-table">
-            <thead><tr><th scope="col">When</th><th scope="col" class="num">Players</th><th scope="col" class="num">Kills</th><th scope="col" class="num">Total fame</th><th scope="col">Top guilds (kills/deaths)</th><th scope="col" class="num">Rise Of Dahalo</th></tr></thead>
-            <tbody id="kb-battle-list"></tbody>
-          </table>
-        </div>
-      </section>
+      <p class="kb-battle-note" id="kb-battle-note">Battles the guild fought in the 2 hours after each PVP event started.</p>
+      <div class="kb-battle-events" id="kb-battle-events"></div>
       <section class="kb-panel kb-report" id="kb-report" hidden aria-live="polite"></section>
     </div>
   </div>

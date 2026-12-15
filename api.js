@@ -2157,11 +2157,14 @@ async function kbVictimInventory(eventId) {
   return items;
 }
 
+// Battleboard: the guild's PVP events with the battles fought in the 2
+// hours after each start (see killboard-pvp.js).
 router.get('/api/killboard/battles', auth.requireKillboardAccess, async (req, res) => {
   try {
-    res.json(await killboardBattles.listBattles());
+    res.json(await require('./killboard-pvp').eventsWithBattles());
   } catch (err) {
-    res.status(503).json({ error: "Albion's servers aren't answering right now — try again in a minute." });
+    console.error(err);
+    res.status(500).json({ error: "Couldn't load the battleboard." });
   }
 });
 

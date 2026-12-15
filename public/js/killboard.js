@@ -20,8 +20,6 @@ const kb = {
   events: [],
   hasMore: false,
   battles: [],
-  battleKills: '0',
-  battleSize: '10',
   summary: null,
 };
 
@@ -367,34 +365,55 @@ async function renderDetail() {
 
 /* ---------- battles ---------- */
 async function loadBattles() {
-  const tbody = $('kb-battle-list');
-  tbody.innerHTML = '<tr><td colspan="6" class="kb-empty">Loading battles from Albion…</td></tr>';
+  const box = $('kb-battle-events');
+  box.innerHTML = '<section class="kb-panel"><p class="kb-empty">Loading the battleboard…</p></section>';
   try {
-    const data = await api('/api/killboard/battles');
-    kb.battles = data.battles || [];
-    kb.battlesStale = Boolean(data.stale);
+    kb.pvp = await api('/api/killboard/battles');
     renderBattles();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="6" class="kb-empty">${esc(err.message)}</td></tr>`;
+    box.innerHTML = `<section class="kb-panel"><p class="kb-empty">${esc(err.message)}</p></section>`;
   }
 }
 
+function battleRows(battles, openId) {
+  return battles.map((b) => `
+    <tr class="kb-brow${String(b.id) === openId ? ' is-open' : ''}" data-battle="${b.id}">
+      <td><a class="kb-link-row" href="#battle-${b.id}"><span class="num">${b.start ? new Date(b.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—'}</span><span class="kb-sub">${fmtDuration(b.durationSec)}</span></a></td>
+      <td class="num">${fmtNum(b.players)}</td>
+      <td class="num">${fmtNum(b.kills)}</td>
+      <td class="num">${fmtNum(b.fame)}</td>
+      <td class="kb-top-guilds">${b.topGuilds.map((g) => `${esc(g.name)} ${g.kills}/${g.deaths}`).join(', ')}</td>
+      <td class="num kb-ours"><strong>${plural(b.ours.kills, 'kill')} · ${plural(b.ours.deaths, 'death')}</strong><span class="kb-sub">${b.ours.players} of us · ${fmtNum(b.ours.fame)} fame</span></td>
+    </tr>`).join('');
+}
+
+// One panel per PVP event: name, start, our totals, then its battles.
 function renderBattles() {
-  const minPlayers = Number(kb.battleSize) || 0;
-  const list = kb.battles.filter((b) => b.players >= minPlayers && (kb.battleKills !== '1' || b.ours.kills > 0));
+  const data = kb.pvp || { events: [] };
   const openId = currentBattleId();
-  $('kb-battle-list').innerHTML = list.length
-    ? list.map((b) => `
-      <tr class="kb-brow${String(b.id) === openId ? ' is-open' : ''}" data-battle="${b.id}">
-        <td><a class="kb-link-row" href="#battle-${b.id}"><span class="num">${b.start ? fmtWhen(b.start) : '—'}</span><span class="kb-sub">${fmtDuration(b.durationSec)}</span></a></td>
-        <td class="num">${b.players}</td>
-        <td class="num">${b.kills}</td>
-        <td class="num">${fmtNum(b.fame)}</td>
-        <td class="kb-top-guilds">${b.topGuilds.map((g) => `${esc(g.name)} ${g.kills}/${g.deaths}`).join(', ')}</td>
-        <td class="num kb-ours"><strong>${plural(b.ours.kills, 'kill')} · ${plural(b.ours.deaths, 'death')}</strong><span class="kb-sub">${b.ours.players} of us · ${fmtNum(b.ours.fame)} fame</span></td>
-      </tr>`).join('')
-    : `<tr><td colspan="6" class="kb-empty">${kb.battles.length ? 'No fights match these filters.' : 'No recent battles found for the guild.'}</td></tr>`;
-  if (kb.battlesStale) $('kb-status').textContent = "Albion's servers aren't answering — showing the last battles we fetched.";
+  const box = $('kb-battle-events');
+  if (!data.events.length) {
+    box.innerHTML = `<section class="kb-panel"><p class="kb-empty">No PVP events with a start time in the last ${14} days.</p></section>`;
+    return;
+  }
+  const firstScan = !data.scannedAt;
+  box.innerHTML = data.events.map((ev) => {
+    const t = ev.totals;
+    const when = `${new Date(ev.start).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${new Date(ev.start).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}–${new Date(ev.end).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+    const summary = t.battles
+      ? `${plural(t.battles, 'battle')} · <span class="kb-kind-kill">${plural(t.kills, 'kill')}</span> · <span class="kb-kind-death">${plural(t.deaths, 'death')}</span> · ${fmtNum(t.fame)} fame · up to ${t.maxPlayers} of us`
+      : (ev.inProgress ? 'In progress — battles show up as Albion records them.' : (firstScan ? 'Looking for battles…' : 'No battles found in this window.'));
+    return `<section class="kb-panel kb-pvp-event">
+      <div class="kb-pvp-head">
+        <div><h2 class="kb-h2">${esc(ev.title)}</h2><span class="kb-sub kb-pvp-when">${esc(when)}${ev.inProgress ? ' · <strong class="kb-live">live</strong>' : ''}</span></div>
+        <span class="kb-pvp-sum">${summary}</span>
+      </div>
+      ${t.battles ? `<div class="kb-table-wrap"><table class="kb-table">
+        <thead><tr><th scope="col">Start</th><th scope="col" class="num">Players</th><th scope="col" class="num">Kills</th><th scope="col" class="num">Total fame</th><th scope="col">Top guilds (kills/deaths)</th><th scope="col" class="num">Rise Of Dahalo</th></tr></thead>
+        <tbody>${battleRows(ev.battles, openId)}</tbody>
+      </table></div>` : ''}
+    </section>`;
+  }).join('');
 }
 
 function currentBattleId() {
@@ -456,8 +475,6 @@ function viewFromHash() {
 function syncChips() {
   document.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === kb.kind)));
   document.querySelectorAll('[data-range]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === kb.range)));
-  document.querySelectorAll('[data-bkills]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bkills === kb.battleKills)));
-  document.querySelectorAll('[data-bsize]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bsize === kb.battleSize)));
 }
 
 let battlesLoaded = false;
@@ -497,8 +514,6 @@ async function init() {
 
   document.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { kb.kind = b.dataset.kind; syncChips(); loadEvents(); }));
   document.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => { kb.range = b.dataset.range; syncChips(); loadEvents(); }));
-  document.querySelectorAll('[data-bkills]').forEach((b) => b.addEventListener('click', () => { kb.battleKills = b.dataset.bkills; syncChips(); renderBattles(); }));
-  document.querySelectorAll('[data-bsize]').forEach((b) => b.addEventListener('click', () => { kb.battleSize = b.dataset.bsize; syncChips(); renderBattles(); }));
   document.querySelectorAll('.kb-tab').forEach((b) => b.addEventListener('click', () => { location.hash = b.dataset.view === 'battles' ? '#battles' : '#kills'; }));
   let searchTimer = null;
   $('kb-search').addEventListener('input', (e) => {
@@ -507,7 +522,7 @@ async function init() {
   });
   $('kb-more').addEventListener('click', () => loadEvents({ append: true }));
   // Whole battle rows are clickable (the date cell holds the real link for keyboards).
-  $('kb-battle-list').addEventListener('click', (e) => {
+  $('kb-battle-events').addEventListener('click', (e) => {
     const row = e.target.closest('tr[data-battle]');
     if (row && !e.target.closest('a')) location.hash = `#battle-${row.dataset.battle}`;
   });
