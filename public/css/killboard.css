@@ -6,6 +6,7 @@
 ═════════════════════════════════════════ */
 .kb-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
 .kb-tabs { display: flex; gap: 8px; }
+.kb-tabs[hidden] { display: none; }
 .kb-tab {
   min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line-2);
   background: transparent; color: var(--ink-dim); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
@@ -119,6 +120,13 @@ a.kb-row:hover, .kb-row.is-open { background: var(--surface-2); }
 .kb-detail-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .kb-post { min-height: 40px; padding: 0 16px; }
 .kb-post:disabled { opacity: 0.7; cursor: default; }
+.kb-detail-actions { flex-wrap: wrap; }
+.kb-post-to { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-dim); }
+.kb-post-to select {
+  min-height: 40px; max-width: 260px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13.5px;
+}
+.kb-post-to select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kb-participants { margin: 0; font-size: 14px; color: var(--ink-dim); line-height: 1.5; }
 .kb-participants .is-ours { color: var(--ink); font-weight: 700; }
 .kb-inventory { display: grid; grid-template-columns: repeat(auto-fill, 46px); gap: 5px; margin-bottom: 6px; }

@@ -159,8 +159,9 @@ router.get('/auth/me', async (req, res) => {
       ...req.user,
       rosterAdmin: auth.isRosterAdmin(req.user),
       emojiAdmin: auth.isEmojiAdmin(req.user),
-      killboard: auth.hasKillboardAccess(req.user),
-      killboardPost: auth.hasKillboardAccess(req.user) && auth.canPostKills(req.user),
+      killboard: true, // every logged-in member
+      battleboard: auth.hasKillboardAccess(req.user), // still preview-only
+      killboardPost: auth.canPostKills(req.user),
       // A roster read failure shouldn't make the whole site look logged
       // out — just don't offer the theme switch until it can be checked.
       themeManager: await auth.isThemeManager(req.user).catch((err) => {
@@ -2025,7 +2026,7 @@ router.patch('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
 const KB_RANGES = { '24h': 24 * 3600e3, '7d': 7 * 24 * 3600e3, '30d': 30 * 24 * 3600e3, all: Infinity };
 const KB_PAGE_MAX = 100;
 
-router.get('/api/killboard/summary', auth.requireKillboardAccess, async (req, res) => {
+router.get('/api/killboard/summary', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
   const now = Date.now();
   const within = (ms) => s.events.filter((e) => now - e.ts <= ms);
@@ -2055,7 +2056,7 @@ router.get('/api/killboard/summary', auth.requireKillboardAccess, async (req, re
 
 // The kill/death feed. ?kind=all|kill|death|assist &range=24h|7d|30d|all
 // &q=player name &before=<ts> (paging) — newest first, light rows (no gear).
-router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res) => {
+router.get('/api/killboard/events', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
   const kind = ['kill', 'death', 'assist'].includes(req.query.kind) ? req.query.kind : 'all';
   const range = KB_RANGES[req.query.range] || KB_RANGES['7d'];
@@ -2093,7 +2094,7 @@ function leadHelper(e, guildName) {
   return { id: h.id || '', name: h.name, guild: h.guild, alliance: h.alliance || '', ip: h.ip || 0, main: h.main || null };
 }
 
-router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req, res) => {
+router.get('/api/killboard/events/:id', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
@@ -2103,7 +2104,7 @@ router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req,
 // The victim's inventory isn't stored (it would make every saved kill
 // several times bigger); it's read from Albion when a kill is opened, as a
 // separate request so the rest of the pop-up doesn't wait for it.
-router.get('/api/killboard/events/:id/inventory', auth.requireKillboardAccess, async (req, res) => {
+router.get('/api/killboard/events/:id/inventory', auth.requireMember, async (req, res) => {
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
   if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
@@ -2117,7 +2118,7 @@ router.get('/api/killboard/events/:id/inventory', auth.requireKillboardAccess, a
 
 // "Post this" in the pop-up: posts the kill card to the killboard's Discord
 // channel (see killboard-discord.js). Only for KILLBOARD_POST_USER_IDS.
-router.post('/api/killboard/events/:id/post', auth.requireKillboardAccess, async (req, res) => {
+router.post('/api/killboard/events/:id/post', auth.requireMember, async (req, res) => {
   if (!auth.canPostKills(req.user)) return res.status(404).json({ error: 'Not found.' });
   const s = await killboardStore.getState();
   const ev = s.events.find((e) => String(e.id) === String(req.params.id));
@@ -2126,12 +2127,21 @@ router.post('/api/killboard/events/:id/post', auth.requireKillboardAccess, async
   if (!inventory) {
     try { inventory = await kbVictimInventory(ev.id); } catch { inventory = []; }
   }
+  const channelId = req.body && req.body.channelId ? String(req.body.channelId) : '';
+  if (channelId && !DISCORD_ID_RE.test(channelId)) return res.status(400).json({ error: 'Pick a channel.' });
   try {
-    const channelName = await require('./killboard-discord').postEvent(ev, { inventory });
+    const channelName = await require('./killboard-discord').postEvent(ev, { inventory, channelId });
     res.json({ ok: true, channelName });
   } catch (err) {
     res.status(503).json({ error: err.message || "Couldn't post it to Discord." });
   }
+});
+
+// Channels the "Post this" picker offers: text channels the bot can post
+// images in. The default is where the automatic posts go.
+router.get('/api/killboard/post-channels', auth.requireMember, (req, res) => {
+  if (!auth.canPostKills(req.user)) return res.status(404).json({ error: 'Not found.' });
+  res.json(require('./killboard-discord').postableChannels());
 });
 
 const kbInventoryCache = new Map(); // eventId -> ["TYPE:QUALITY:COUNT", …]

@@ -263,13 +263,50 @@ function inventoryGrid(items) {
   }).join('')}</div>`;
 }
 
+// "Post this" channel picker (poster only). The last choice is remembered
+// on this browser; otherwise it starts on the automatic posts' channel.
+let postChannels = null;
+const POST_CHANNEL_KEY = 'kb-post-channel';
+async function fillPostChannels() {
+  const sel = $('kb-post-channel');
+  if (!sel) return;
+  try {
+    if (!postChannels) postChannels = await api('/api/killboard/post-channels');
+  } catch (err) {
+    sel.innerHTML = '<option value="">Channels unavailable</option>';
+    return;
+  }
+  let saved = '';
+  try { saved = localStorage.getItem(POST_CHANNEL_KEY) || ''; } catch { /* private mode */ }
+  const chosen = postChannels.channels.some((c) => c.id === saved) ? saved : (postChannels.defaultId || '');
+  let group = null;
+  const parts = [];
+  for (const c of postChannels.channels) {
+    if (c.category !== group) {
+      if (group !== null) parts.push('</optgroup>');
+      group = c.category;
+      parts.push(`<optgroup label="${esc(group || 'No category')}">`);
+    }
+    parts.push(`<option value="${esc(c.id)}"${c.id === chosen ? ' selected' : ''}>#${esc(c.name)}${c.id === postChannels.defaultId ? ' (default)' : ''}</option>`);
+  }
+  if (group !== null) parts.push('</optgroup>');
+  sel.innerHTML = parts.join('') || '<option value="">No channel the bot can post in</option>';
+  sel.addEventListener('change', () => { try { localStorage.setItem(POST_CHANNEL_KEY, sel.value); } catch { /* ignore */ } });
+}
+
 async function postKill(btn) {
   const status = $('kb-post-status');
   btn.disabled = true;
   btn.textContent = 'Posting…';
   status.textContent = '';
   try {
-    const res = await fetch(`/api/killboard/events/${encodeURIComponent(btn.dataset.id)}/post`, { method: 'POST', credentials: 'same-origin' });
+    const sel = $('kb-post-channel');
+    const res = await fetch(`/api/killboard/events/${encodeURIComponent(btn.dataset.id)}/post`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: sel && sel.value ? sel.value : undefined }),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     btn.textContent = 'Posted';
@@ -308,9 +345,15 @@ async function renderDetail() {
       ${participantsLine(e, lead) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e, lead)}` : ''}
       <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
       <div id="kb-inv"><p class="kb-empty-sm">Loading from Albion…</p></div>
-      ${window.SITE_AUTH && window.SITE_AUTH.killboardPost ? `<div class="kb-detail-actions"><button type="button" class="kb-chip kb-post" id="kb-post" data-id="${e.id}">Post this</button><span class="kb-empty-sm" id="kb-post-status" role="status"></span></div>` : ''}`;
+      ${window.SITE_AUTH && window.SITE_AUTH.killboardPost ? `<div class="kb-detail-actions">
+        <button type="button" class="kb-chip kb-post" id="kb-post" data-id="${e.id}">Post this</button>
+        <label class="kb-post-to"><span>in</span><select id="kb-post-channel" aria-label="Channel to post in"><option value="">Loading channels…</option></select></label>
+        <span class="kb-empty-sm" id="kb-post-status" role="status"></span></div>` : ''}`;
     const postBtn = $('kb-post');
-    if (postBtn) postBtn.addEventListener('click', () => postKill(postBtn));
+    if (postBtn) {
+      postBtn.addEventListener('click', () => postKill(postBtn));
+      fillPostChannels();
+    }
     try {
       const inv = await api(`/api/killboard/events/${encodeURIComponent(id)}/inventory`);
       if (currentKillId() === id && $('kb-inv')) $('kb-inv').innerHTML = inventoryGrid(inv.items);
@@ -405,8 +448,9 @@ async function renderReport() {
 }
 
 /* ---------- views / routing ---------- */
+// The Battleboard is still preview-only (SITE_AUTH.battleboard).
 function viewFromHash() {
-  return /^#battle/.test(location.hash) ? 'battles' : 'kills';
+  return /^#battle/.test(location.hash) && window.SITE_AUTH && window.SITE_AUTH.battleboard ? 'battles' : 'kills';
 }
 
 function syncChips() {
@@ -447,6 +491,7 @@ async function init() {
   kb.summary = summary;
   $('kb-loading-view').style.display = 'none';
   $('kb-app').style.display = '';
+  $('kb-tabs').hidden = !window.SITE_AUTH.battleboard;
   renderStatus();
   syncChips();
 

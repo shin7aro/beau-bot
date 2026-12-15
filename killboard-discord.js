@@ -45,22 +45,50 @@ function plainName(name) {
 }
 
 // The channel to post in, or { error } saying exactly what's wrong.
-function resolveChannel() {
+const NEEDED = { ViewChannel: 'View Channel', SendMessages: 'Send Messages', EmbedLinks: 'Embed Links', AttachFiles: 'Attach Files' };
+const isText = (c) => c && (c.type === 0 || c.type === 5);
+
+function readyGuild() {
   if (!client || !client.isReady || !client.isReady()) return { error: 'The bot is still connecting to Discord — try again in a few seconds.' };
   const guild = client.guilds.cache.get(process.env.GUILD_ID);
-  if (!guild) return { error: "The bot can't see the Discord server." };
-  const wanted = plainName(CHANNEL_NAME);
-  const channel = CHANNEL_ID
-    ? guild.channels.cache.get(CHANNEL_ID)
-    : guild.channels.cache.find((c) => (c.type === 0 || c.type === 5) && plainName(c.name) === wanted)
-      || guild.channels.cache.find((c) => (c.type === 0 || c.type === 5) && plainName(c.name).includes(wanted));
-  if (!channel) return { error: `No text channel named #${CHANNEL_NAME} found.` };
+  return guild ? { guild } : { error: "The bot can't see the Discord server." };
+}
+
+function missingPerms(guild, channel) {
   const me = guild.members.me;
   const perms = me ? channel.permissionsFor(me) : null;
-  const needed = { ViewChannel: 'View Channel', SendMessages: 'Send Messages', EmbedLinks: 'Embed Links', AttachFiles: 'Attach Files' };
-  const missing = perms ? Object.keys(needed).filter((p) => !perms.has(p)) : [];
-  if (missing.length) return { error: `The bot is missing ${missing.map((p) => needed[p]).join(', ')} in #${channel.name}.` };
+  return perms ? Object.keys(NEEDED).filter((p) => !perms.has(p)) : [];
+}
+
+// The channel to post in (the automatic posts' channel unless an id is
+// given), or { error } saying exactly what's wrong.
+function resolveChannel(channelId) {
+  const { guild, error } = readyGuild();
+  if (!guild) return { error };
+  const wanted = plainName(CHANNEL_NAME);
+  let channel;
+  if (channelId) channel = guild.channels.cache.get(String(channelId));
+  else if (CHANNEL_ID) channel = guild.channels.cache.get(CHANNEL_ID);
+  else {
+    channel = guild.channels.cache.find((c) => isText(c) && plainName(c.name) === wanted)
+      || guild.channels.cache.find((c) => isText(c) && plainName(c.name).includes(wanted));
+  }
+  if (!isText(channel)) return { error: channelId ? "That channel isn't a text channel the bot can see." : `No text channel named #${CHANNEL_NAME} found.` };
+  const missing = missingPerms(guild, channel);
+  if (missing.length) return { error: `The bot is missing ${missing.map((p) => NEEDED[p]).join(', ')} in #${channel.name}.` };
   return { channel };
+}
+
+// Text channels the bot can post kill cards in, for the "Post this" picker.
+function postableChannels() {
+  const { guild } = readyGuild();
+  if (!guild) return { channels: [], defaultId: null };
+  const channels = guild.channels.cache
+    .filter((c) => isText(c) && !missingPerms(guild, c).length)
+    .sort((a, b) => ((a.parent ? a.parent.rawPosition : -1) - (b.parent ? b.parent.rawPosition : -1)) || (a.rawPosition - b.rawPosition))
+    .map((c) => ({ id: c.id, name: c.name, category: c.parent ? c.parent.name : null }));
+  const def = resolveChannel().channel;
+  return { channels, defaultId: def ? def.id : null };
 }
 
 function findChannel() {
@@ -98,7 +126,7 @@ async function buildMessage(ev, opts = {}) {
 
 // Posts one kill now (the "Post this" button). Returns the channel name.
 async function postEvent(ev, opts = {}) {
-  const { channel, error } = resolveChannel();
+  const { channel, error } = resolveChannel(opts.channelId);
   if (!channel) throw new Error(error);
   await channel.send(await buildMessage(ev, opts));
   return channel.name;
@@ -151,4 +179,4 @@ async function autoPost() {
   }
 }
 
-module.exports = { setClient, postEvent, autoPost, findChannel, CHANNEL_NAME };
+module.exports = { setClient, postEvent, autoPost, findChannel, postableChannels, CHANNEL_NAME };

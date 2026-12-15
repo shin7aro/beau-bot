@@ -39,20 +39,20 @@
     <a href="loot.html" class="logged-in-only" id="loot-nav-link">Loot Manager</a>
     <a href="comps.html" class="officer-only" id="comps-nav-link">Compositions</a>
     <a href="giveaways.html" class="logged-in-only" id="giveaways-nav-link">Giveaways</a>
-    <a href="killboard.html" class="killboard-only active" id="killboard-nav-link">Killboard</a>
+    <a href="killboard.html" class="logged-in-only active" id="killboard-nav-link">Killboard</a>
   </nav>
   <div class="header-actions">
     <div id="auth-control"></div>
   </div>
 </header>
 
-<!-- GATE: anyone without preview access -->
+<!-- GATE: logged out -->
 <div class="wrap section" id="gate-message" style="display:none">
   <div class="section-head">
-    <h2 class="section-title">Page not found</h2>
-    <p class="section-sub">There's nothing here yet.</p>
+    <h2 class="section-title">Log in to see the killboard</h2>
+    <p class="section-sub">The guild's kills, deaths and assists on the Europe server. Log in with your Discord account to continue.</p>
   </div>
-  <a class="cta-primary" href="index.html" style="display:inline-flex">Back to the home page</a>
+  <a class="cta-primary" href="/auth/login?returnTo=/killboard.html" style="display:inline-flex">Log in with Discord</a>
 </div>
 
 <!-- LOADING STATE -->
@@ -66,11 +66,11 @@
 <main id="kb-app" style="display:none">
   <div class="ovh-head kb-head">
     <div>
-      <div class="ovh-eyebrow">Rise Of Dahalo · Europe server · preview, only you can see this</div>
+      <div class="ovh-eyebrow">Rise Of Dahalo · Europe server</div>
       <h1 class="ovh-title" id="kb-title">Killboard</h1>
       <p class="ovh-sub" id="kb-status">Live from Albion's official kill feed. Times are in your local time.</p>
     </div>
-    <div class="kb-tabs" role="tablist" aria-label="View">
+    <div class="kb-tabs" role="tablist" aria-label="View" id="kb-tabs" hidden>
       <button type="button" class="kb-tab" role="tab" id="kb-tab-kills" aria-controls="kb-kill-view" data-view="kills">Killboard</button>
       <button type="button" class="kb-tab" role="tab" id="kb-tab-battles" aria-controls="kb-battle-view" data-view="battles">Battleboard</button>
     </div>

@@ -40,7 +40,7 @@ window.SITE_AUTH_READY = fetch('/auth/me', { credentials: 'same-origin' })
         rosterAdmin: Boolean(data.user.rosterAdmin),
         emojiAdmin: Boolean(data.user.emojiAdmin),
         themeManager: Boolean(data.user.themeManager),
-        killboard: Boolean(data.user.killboard), killboardPost: Boolean(data.user.killboardPost),
+        killboard: Boolean(data.user.killboard), killboardPost: Boolean(data.user.killboardPost), battleboard: Boolean(data.user.battleboard),
       };
     }
     renderAuthControl();
