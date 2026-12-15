@@ -192,8 +192,8 @@ function compactEvent(e, guildId) {
       h.id = p.Id || '';
       h.alliance = p.AllianceTag || p.AllianceName || '';
       h.ip = Math.round(Number(p.AverageItemPower) || 0);
-      const main = p.Equipment && p.Equipment.MainHand;
-      h.main = main && main.Type ? `${main.Type}:${main.Quality || 0}` : null;
+      h.gear = compactGear(p.Equipment); // full gear, for the assist pop-up
+      h.main = h.gear.main || null;
     }
     return h;
   };
@@ -226,9 +226,9 @@ async function addEvents(rawEvents, guildId) {
     const ev = compactEvent(raw, guildId);
     if (!ev || ev.ts < cutoff) continue;
     if (known.has(ev.id)) {
-      // Assists saved before members' weapon/IP were kept get the fuller copy.
+      // Assists saved before members' gear was kept get the fuller copy.
       const i = ev.kind === 'assist' ? state.events.findIndex((x) => x.id === ev.id) : -1;
-      if (i >= 0 && !(state.events[i].helpers || []).some((h) => h.ours && 'ip' in h)) {
+      if (i >= 0 && !(state.events[i].helpers || []).some((h) => h.ours && h.gear)) {
         state.events[i] = ev;
         changedDays.add(dayOf(ev.ts));
       }

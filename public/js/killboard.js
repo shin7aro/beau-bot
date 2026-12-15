@@ -176,9 +176,19 @@ function renderEvents() {
 
 /* ---------- kill detail ---------- */
 const GEAR_GRID = [['bag', 'Bag'], ['head', 'Head'], ['cape', 'Cape'], ['main', 'Weapon'], ['chest', 'Chest'], ['off', 'Off-hand'], ['potion', 'Potion'], ['shoes', 'Shoes'], ['food', 'Food']];
+// 3×3 like the game's equipment screen, with the mount centred under the shoes.
 function gearGrid(p) {
-  return `<div class="kb-gear">${GEAR_GRID.map(([k, l]) => itemTile(p.gear[k], l, 46)).join('')}</div>
-    ${p.gear.mount ? `<div class="kb-mount">${itemTile(p.gear.mount, 'Mount', 46)}<span>${esc(parseItem(p.gear.mount).name)}</span></div>` : ''}`;
+  const gear = p.gear || {};
+  return `<div class="kb-gear">${GEAR_GRID.map(([k, l]) => itemTile(gear[k], l, 46)).join('')}${gear.mount ? `<span class="kb-gear-mount">${itemTile(gear.mount, 'Mount', 46)}</span>` : ''}</div>`;
+}
+
+// On an assist, the member shown in the killer's place (most damage, or
+// most healing in a support-only fight). Older saves may lack full gear.
+function leadMember(e) {
+  const ours = (e.helpers || []).filter((h) => h.ours || h.guild === 'Rise Of Dahalo');
+  if (!ours.length) return null;
+  const h = ours.slice().sort((a, b) => (b.damage - a.damage) || (b.healing - a.healing))[0];
+  return { ...h, gear: h.gear || (h.main ? { main: h.main } : {}) };
 }
 
 function currentKillId() {
@@ -221,12 +231,16 @@ function detailSide(p, role) {
   </div>`;
 }
 
-function participantsLine(e) {
-  const helpers = (e.helpers || []).slice().sort((a, b) => (b.damage + b.healing) - (a.damage + a.healing));
-  if (!helpers.length) return '';
-  const shown = helpers.slice(0, PARTICIPANTS_SHOWN);
-  const more = Math.max(helpers.length, (e.players || 1) - 1) - shown.length;
-  return `<p class="kb-participants">${shown.map((h) => `<span${h.ours || h.guild === 'Rise Of Dahalo' ? ' class="is-ours"' : ''}>${esc(h.name)}</span>`).join(', ')}${more > 0 ? ` <span class="kb-guild">+${more} more</span>` : ''}</p>`;
+// Everyone else who took part, up to 5. On an assist the member shown on
+// the left is left out and the actual killer comes first, in bold.
+function participantsLine(e, lead) {
+  let people = (e.helpers || []).slice().sort((a, b) => (b.damage + b.healing) - (a.damage + a.healing));
+  if (lead) people = [{ name: e.killer.name, isKiller: true }, ...people.filter((h) => h.name !== lead.name)];
+  if (!people.length) return '';
+  const shown = people.slice(0, PARTICIPANTS_SHOWN);
+  const total = Math.max(people.length, (e.players || 1) - 1);
+  const more = total - shown.length;
+  return `<p class="kb-participants">${shown.map((h) => h.isKiller ? `<strong class="kb-participant-killer">${esc(h.name)}</strong>` : `<span${!lead && (h.ours || h.guild === 'Rise Of Dahalo') ? ' class="is-ours"' : ''}>${esc(h.name)}</span>`).join(', ')}${more > 0 ? ` <span class="kb-guild">+${more} more</span>` : ''}</p>`;
 }
 
 function inventoryGrid(items) {
@@ -246,17 +260,18 @@ async function renderDetail() {
   try {
     const e = await api(`/api/killboard/events/${encodeURIComponent(id)}`);
     if (currentKillId() !== id) return;
+    const lead = e.kind === 'assist' ? leadMember(e) : null;
     el.innerHTML = `
       <div class="kb-detail-head">
         <h2 class="kb-h2 kb-h2-lg kb-kind-${e.kind}" id="kb-modal-title">${KIND_LABEL[e.kind] || 'Kill'}</h2>
         <span class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame</span>
       </div>
       <div class="kb-detail-sides">
-        ${detailSide(e.killer, 'Killer')}
+        ${lead ? detailSide(lead, 'Guild member') : detailSide(e.killer, 'Killer')}
         <span class="kb-detail-arrow kb-kind-${e.kind}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         ${detailSide(e.victim, 'Victim')}
       </div>
-      ${participantsLine(e) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e)}` : ''}
+      ${participantsLine(e, lead) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e, lead)}` : ''}
       <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
       <div id="kb-inv"><p class="kb-empty-sm">Loading from Albion…</p></div>
       ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
