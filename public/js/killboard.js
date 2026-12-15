@@ -31,13 +31,6 @@ function esc(s) {
 }
 function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 function fmtNum(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
-function fmtBig(n) {
-  n = Number(n) || 0;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
-  return fmtNum(n);
-}
 function fmtWhen(ts) {
   const d = new Date(ts);
   const sameWeek = Date.now() - ts < 6 * 864e5;
@@ -96,6 +89,17 @@ function itemTile(gear, label, size = 44, count = 0) {
   return `<span class="kb-tile" style="--s:${size}px" title="${esc(it.name)} ${esc(it.tier)}">
     <img src="https://render.albiononline.com/v1/item/${encodeURIComponent(it.type)}.png?quality=${it.quality}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">
     ${count > 1 ? `<span class="kb-count">${count}</span>` : ''}</span>`;
+}
+
+/* ---------- fame & silver ---------- */
+const ICON_FAME = '<svg class="kb-ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.1l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg>';
+const ICON_SILVER = '<svg class="kb-ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="currentColor"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="rgba(0,0,0,0.28)" stroke-width="1.6"/><path d="M9.2 8.6a5 5 0 0 1 4.6-1" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="1.4" stroke-linecap="round"/></svg>';
+// Silver (estimated loss) above kill fame, full numbers, used in the feed and the pop-up.
+function valueLines(e) {
+  const silver = typeof e.lost === 'number' && e.lost > 0
+    ? `<span class="kb-silver" title="Estimated market value of everything ${esc(e.victim.name)} lost">${fmtNum(e.lost)} ${ICON_SILVER}<span class="sr-only"> silver</span></span>`
+    : '';
+  return `${silver}<span class="kb-famev" title="Kill fame">${fmtNum(e.fame)} ${ICON_FAME}<span class="sr-only"> kill fame</span></span>`;
 }
 
 /* ---------- header stats ---------- */
@@ -167,7 +171,7 @@ function renderEvents() {
         ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
         <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
         ${sideHtml(e.victim, 'r')}
-        <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span><span>kill fame</span>${e.lost ? `<span class="kb-silver" title="Estimated market value of everything ${esc(e.victim.name)} lost">≈ ${fmtBig(e.lost)} silver</span>` : ''}</span>
+        <span class="kb-fame">${valueLines(e)}</span>
         ${e.kind === 'assist' ? killedByLine(e) : assistLine(e.assists)}
       </a>`).join('');
   }
@@ -265,11 +269,15 @@ async function renderDetail() {
     el.innerHTML = `
       <div class="kb-detail-head">
         <h2 class="kb-h2 kb-h2-lg kb-kind-${e.kind}" id="kb-modal-title">${KIND_LABEL[e.kind] || 'Kill'}</h2>
-        <span class="kb-empty-sm">${fmtWhen(e.ts)} · <span class="num">${fmtNum(e.fame)}</span> kill fame${typeof e.lost === 'number' && e.lost > 0 ? ` · <span class="kb-silver-strong" title="Estimated market value of the gear and inventory">≈ ${fmtBig(e.lost)} silver lost</span>` : ''}</span>
+        <span class="kb-empty-sm">${fmtWhen(e.ts)}</span>
       </div>
       <div class="kb-detail-sides">
         ${lead ? detailSide(lead, 'Guild member') : detailSide(e.killer, 'Killer')}
-        <span class="kb-detail-arrow kb-kind-${e.kind}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        <span class="kb-detail-mid">
+          <span class="kb-famev" title="Kill fame">${fmtNum(e.fame)} ${ICON_FAME}<span class="sr-only"> kill fame</span></span>
+          <span class="kb-detail-arrow kb-kind-${e.kind}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          ${typeof e.lost === 'number' && e.lost > 0 ? `<span class="kb-silver" title="Estimated market value of the gear and inventory">${fmtNum(e.lost)} ${ICON_SILVER}<span class="sr-only"> silver</span></span>` : ''}
+        </span>
         ${detailSide(e.victim, 'Victim')}
       </div>
       ${participantsLine(e, lead) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e, lead)}` : ''}
@@ -311,7 +319,7 @@ function renderBattles() {
         <td><a class="kb-link-row" href="#battle-${b.id}"><span class="num">${b.start ? fmtWhen(b.start) : '—'}</span><span class="kb-sub">${fmtDuration(b.durationSec)}</span></a></td>
         <td class="num">${b.players}</td>
         <td class="num">${b.kills}</td>
-        <td class="num">${fmtBig(b.fame)}</td>
+        <td class="num">${fmtNum(b.fame)}</td>
         <td class="kb-top-guilds">${b.topGuilds.map((g) => `${esc(g.name)} ${g.kills}/${g.deaths}`).join(', ')}</td>
         <td class="num kb-ours"><strong>${plural(b.ours.kills, 'kill')} · ${plural(b.ours.deaths, 'death')}</strong><span class="kb-sub">${b.ours.players} of us · ${fmtNum(b.ours.fame)} fame</span></td>
       </tr>`).join('')
@@ -340,7 +348,7 @@ async function renderReport() {
         <h2 class="kb-h2 kb-h2-lg">Battle report · ${r.start ? fmtWhen(r.start) : ''}</h2>
         <a class="kb-link" href="#battles">Close</a>
       </div>
-      <div class="kb-stats-inline">${stat('Duration', fmtDuration(r.durationSec))}${stat('Players', r.players)}${stat('Kills', r.kills)}${stat('Total fame', fmtBig(r.fame), true)}</div>
+      <div class="kb-stats-inline">${stat('Duration', fmtDuration(r.durationSec))}${stat('Players', r.players)}${stat('Kills', r.kills)}${stat('Total fame', fmtNum(r.fame), true)}</div>
       <div class="kb-report-cols">
         <div class="kb-report-main">
           <h3 class="kb-h3">Guilds by fame earned</h3>
@@ -362,7 +370,7 @@ async function renderReport() {
           ${sideHtml(e.killer, 'l')}
           <span class="kb-arrow" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
           ${sideHtml(e.victim, 'r')}
-          <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span></span>
+          <span class="kb-fame">${valueLines(e)}</span>
         </div>`).join('') || `<p class="kb-empty-sm">${r.killListFailed ? "Albion's servers didn't send the kill list this time. Close the report and open it again in a minute." : "Albion didn't return the kill list for this fight."}</p>`}</div>`;
   } catch (err) {
     el.innerHTML = `<div class="kb-report-head"><h2 class="kb-h2">Battle report</h2><a class="kb-link" href="#battles">Close</a></div><p class="kb-empty-sm">${esc(err.message)}</p>`;
