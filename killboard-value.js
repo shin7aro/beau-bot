@@ -4,87 +4,103 @@
 // they wore plus their bag), stored on the event as `lost` so the feed
 // can show it without recomputing.
 //
-// Every minute it takes events that have no value yet (newest first). An
-// event saved without the victim's inventory gets it from Albion first
-// (one request each, spaced out — this also backfills older kills). Then
-// prices come from killboard-prices.js and the value is saved with the
-// event. A value is computed once, with prices from around that time.
+// Every 30 seconds it values kills that have no value yet (newest first)
+// with prices from killboard-prices.js. Separately and slowly, kills saved
+// before inventories were kept get theirs from Albion, then get valued.
+// A value is computed once, with prices from around that time.
 // ──────────────────────────────────────────────────────────────────────
 
 const albion = require('./albion-api');
 const store = require('./killboard-store');
 const prices = require('./killboard-prices');
 
-const TICK_MS = 60 * 1000;
+const TICK_MS = 30 * 1000;
 const PER_TICK = 40;
 const INVENTORY_GAP_MS = 1200;
+const BACKFILL_PER_RUN = 30;
 
-let running = false;
+let valuing = false;
+let backfilling = false;
 let timer = null;
 // Shown in /api/killboard/summary, to see why something has no value yet.
-const status = { lastTickAt: null, lastValuedAt: null, lastValued: 0, waiting: 0, lastError: null, runningSince: null };
+const status = { lastTickAt: null, lastValuedAt: null, lastValued: 0, waiting: 0, needInventory: 0, lastError: null, backfillSince: null };
 
 function victimEntries(ev) {
   const gear = (ev.victim && ev.victim.gear) || {};
   return [...Object.values(gear), ...(ev.inv || [])];
 }
 
-async function tick() {
-  if (running) return;
-  running = true;
+// Fast part: every kill that already has its inventory gets valued (new
+// kills from the feed always do). Never waits on Albion's game API.
+async function valueReady() {
+  if (valuing) return;
+  valuing = true;
   status.lastTickAt = Date.now();
-  status.runningSince = Date.now();
   try {
     const { events } = await store.getState();
     const waiting = events.filter((e) => typeof e.lost !== 'number');
     status.waiting = waiting.length;
-    const todo = waiting.slice(0, PER_TICK);
-    if (!todo.length) { status.lastError = null; return; }
-
-    // Inventories first (only for events saved before they were kept).
-    const invPatches = new Map();
-    for (const ev of todo) {
-      if (Array.isArray(ev.inv)) continue;
-      try {
-        const raw = await albion.event(ev.id);
-        invPatches.set(ev.id, store.compactInventory(raw && raw.Victim && raw.Victim.Inventory));
-      } catch (err) {
-        // Albion no longer has it (404) or is down: value the gear alone
-        // after a 404; otherwise try again next minute.
-        if (err.status === 404) invPatches.set(ev.id, []);
-      }
-      await new Promise((r) => setTimeout(r, INVENTORY_GAP_MS));
-    }
-
-    const ready = todo
-      .map((ev) => (invPatches.has(ev.id) ? { ...ev, inv: invPatches.get(ev.id) } : ev))
-      .filter((ev) => Array.isArray(ev.inv));
-    if (!ready.length) return;
+    status.needInventory = waiting.filter((e) => !Array.isArray(e.inv)).length;
+    const ready = waiting.filter((e) => Array.isArray(e.inv)).slice(0, PER_TICK);
+    if (!ready.length) { status.lastError = null; return; }
 
     await prices.ensurePrices(ready.flatMap((ev) => victimEntries(ev).map(prices.itemIdOf)));
-    const patches = ready.map((ev) => {
-      const patch = { id: ev.id };
-      if (invPatches.has(ev.id)) patch.inv = invPatches.get(ev.id);
+    const patches = [];
+    for (const ev of ready) {
       const entries = victimEntries(ev);
-      // Only value an event once every item has been looked up; if the
-      // price service failed for some, try again next minute.
+      // Only value a kill once every item has been looked up; if the price
+      // service failed for some, it's tried again next minute.
       if (prices.hasPrices(entries.map(prices.itemIdOf))) {
-        Object.assign(patch, { lost: prices.valueOf(entries).total, lostAt: Date.now() });
+        patches.push({ id: ev.id, lost: prices.valueOf(entries).total, lostAt: Date.now() });
       }
-      return patch;
-    }).filter((p) => 'inv' in p || 'lost' in p);
-    if (patches.length) await store.patchEvents(patches);
-    const valued = patches.filter((p) => 'lost' in p).length;
-    if (valued) { status.lastValuedAt = Date.now(); status.lastValued = valued; }
-    const unpricedIds = [...new Set(ready.flatMap((ev) => victimEntries(ev).map(prices.itemIdOf)))].filter((id) => !prices.hasPrices([id]));
-    status.lastError = unpricedIds.length ? `no price lookup yet for ${unpricedIds.length} item(s): ${prices.lastError() || 'unknown reason'}` : null;
+    }
+    if (patches.length) {
+      await store.patchEvents(patches);
+      status.lastValuedAt = Date.now();
+      status.lastValued = patches.length;
+    }
+    const unpriced = [...new Set(ready.flatMap((ev) => victimEntries(ev).map(prices.itemIdOf)))].filter((id) => !prices.hasPrices([id]));
+    status.lastError = unpriced.length ? `no price lookup yet for ${unpriced.length} item(s): ${prices.lastError() || 'unknown reason'}` : null;
   } catch (err) {
     status.lastError = err.message;
-    console.warn('Killboard value: tick failed —', err.message);
+    console.warn('Killboard value: valuing failed —', err.message);
   } finally {
-    running = false;
-    status.runningSince = null;
+    valuing = false;
   }
+}
+
+// Slow part, separate so it never holds up new kills: kills saved before
+// inventories were kept get theirs from Albion, one request at a time.
+async function backfillInventories() {
+  if (backfilling) return;
+  backfilling = true;
+  status.backfillSince = Date.now();
+  try {
+    const { events } = await store.getState();
+    const todo = events.filter((e) => typeof e.lost !== 'number' && !Array.isArray(e.inv)).slice(0, BACKFILL_PER_RUN);
+    for (const ev of todo) {
+      let inv = null;
+      try {
+        const raw = await albion.event(ev.id);
+        inv = store.compactInventory(raw && raw.Victim && raw.Victim.Inventory);
+      } catch (err) {
+        // Albion no longer has it: value the gear alone. Down: retry later.
+        if (err.status === 404) inv = [];
+      }
+      if (inv) await store.patchEvents([{ id: ev.id, inv }]);
+      await new Promise((r) => setTimeout(r, INVENTORY_GAP_MS));
+    }
+  } catch (err) {
+    console.warn('Killboard value: inventory backfill failed —', err.message);
+  } finally {
+    backfilling = false;
+    status.backfillSince = null;
+  }
+}
+
+function tick() {
+  backfillInventories();
+  return valueReady();
 }
 
 function start() {
@@ -93,4 +109,4 @@ function start() {
   setTimeout(tick, 20000);
 }
 
-module.exports = { start, tick, victimEntries, status };
+module.exports = { start, tick, valueReady, backfillInventories, victimEntries, status };
