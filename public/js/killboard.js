@@ -661,7 +661,7 @@ document.addEventListener('change', (ev) => {
 });
 
 /* ---------- views / routing ---------- */
-// The Battleboard is still preview-only (SITE_AUTH.battleboard).
+// The Battleboard is for officers and admins (SITE_AUTH.battleboard).
 function viewFromHash() {
   return /^#battle/.test(location.hash) && window.SITE_AUTH && window.SITE_AUTH.battleboard ? 'battles' : 'kills';
 }

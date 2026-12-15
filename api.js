@@ -160,7 +160,7 @@ router.get('/auth/me', async (req, res) => {
       rosterAdmin: auth.isRosterAdmin(req.user),
       emojiAdmin: auth.isEmojiAdmin(req.user),
       killboard: true, // every logged-in member
-      battleboard: auth.hasKillboardAccess(req.user), // still preview-only
+      battleboard: auth.hasKillboardAccess(req.user), // officers and admins
       killboardPost: auth.canPostKills(req.user),
       // A roster read failure shouldn't make the whole site look logged
       // out — just don't offer the theme switch until it can be checked.

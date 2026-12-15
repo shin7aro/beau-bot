@@ -332,14 +332,17 @@ function requireOfficer(req, res, next) {
 const KILLBOARD_USER_IDS = new Set(
   (process.env.KILLBOARD_USER_IDS || '312233775192997889').split(',').map((s) => s.trim()).filter(Boolean)
 );
+// Battleboard access: officers and admins (role re-checked with Discord
+// every 10 minutes), plus anyone listed in KILLBOARD_USER_IDS.
 function hasKillboardAccess(user) {
-  return Boolean(user && KILLBOARD_USER_IDS.has(String(user.id)));
+  if (!user) return false;
+  return user.role === 'officer' || user.role === 'admin' || KILLBOARD_USER_IDS.has(String(user.id));
 }
 // Who may post a kill to Discord by hand ("Post this" in the pop-up).
 const KILLBOARD_POST_USER_IDS = new Set((process.env.KILLBOARD_POST_USER_IDS || '312233775192997889').split(',').map((x) => x.trim()).filter(Boolean));
 function canPostKills(user) { return Boolean(user && KILLBOARD_POST_USER_IDS.has(String(user.id))); }
 function requireKillboardAccess(req, res, next) {
-  // 404 rather than 403, so the preview doesn't advertise itself.
+  // 404 rather than 403, so members don't see an officer-only page advertised.
   if (!hasKillboardAccess(req.user)) return res.status(404).json({ error: 'Not found.' });
   next();
 }
