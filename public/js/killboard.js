@@ -95,7 +95,7 @@ function itemTile(gear, label, size = 44, count = 0) {
   if (!it) return `<span class="kb-tile is-empty" style="--s:${size}px" title="${esc(label)}: empty"><span>${esc(label)}</span></span>`;
   return `<span class="kb-tile" style="--s:${size}px" title="${esc(it.name)} ${esc(it.tier)}">
     <img src="https://render.albiononline.com/v1/item/${encodeURIComponent(it.type)}.png?quality=${it.quality}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">
-    ${it.tier ? `<span class="kb-tier">${esc(it.tier)}</span>` : ''}${count > 1 ? `<span class="kb-count">${count}</span>` : ''}</span>`;
+    ${count > 1 ? `<span class="kb-count">${count}</span>` : ''}</span>`;
 }
 
 /* ---------- header stats ---------- */
@@ -223,7 +223,7 @@ function detailSide(p, role) {
 
 function participantsLine(e) {
   const helpers = (e.helpers || []).slice().sort((a, b) => (b.damage + b.healing) - (a.damage + a.healing));
-  if (!helpers.length) return '<p class="kb-empty-sm">No one else took part.</p>';
+  if (!helpers.length) return '';
   const shown = helpers.slice(0, PARTICIPANTS_SHOWN);
   const more = Math.max(helpers.length, (e.players || 1) - 1) - shown.length;
   return `<p class="kb-participants">${shown.map((h) => `<span${h.ours || h.guild === 'Rise Of Dahalo' ? ' class="is-ours"' : ''}>${esc(h.name)}</span>`).join(', ')}${more > 0 ? ` <span class="kb-guild">+${more} more</span>` : ''}</p>`;
@@ -256,8 +256,7 @@ async function renderDetail() {
         <span class="kb-detail-arrow kb-kind-${e.kind}" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         ${detailSide(e.victim, 'Victim')}
       </div>
-      <h3 class="kb-h3">Participants</h3>
-      ${participantsLine(e)}
+      ${participantsLine(e) ? `<h3 class="kb-h3">Participants</h3>${participantsLine(e)}` : ''}
       <h3 class="kb-h3">${esc(e.victim.name)}'s inventory</h3>
       <div id="kb-inv"><p class="kb-empty-sm">Loading from Albion…</p></div>
       ${e.battleId ? `<a class="kb-link" href="#battle-${e.battleId}">Open this fight on the Battleboard</a>` : ''}`;
