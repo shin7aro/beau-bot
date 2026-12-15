@@ -324,6 +324,23 @@ function requireOfficer(req, res, next) {
   next();
 }
 
+// ── KILLBOARD PREVIEW ACCESS ─────────────────────────────────────────────
+// The Killboard / Battleboard pages are being tuned before going public, so
+// only the Discord accounts listed in KILLBOARD_USER_IDS (comma-separated)
+// can see them — by default just the GM's own account. Checked by id, never
+// by name. Set the env var to open it to more people later.
+const KILLBOARD_USER_IDS = new Set(
+  (process.env.KILLBOARD_USER_IDS || '312233775192997889').split(',').map((s) => s.trim()).filter(Boolean)
+);
+function hasKillboardAccess(user) {
+  return Boolean(user && KILLBOARD_USER_IDS.has(String(user.id)));
+}
+function requireKillboardAccess(req, res, next) {
+  // 404 rather than 403, so the preview doesn't advertise itself.
+  if (!hasKillboardAccess(req.user)) return res.status(404).json({ error: 'Not found.' });
+  next();
+}
+
 function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Admin access required.' });
@@ -431,6 +448,8 @@ module.exports = {
   attachUser,
   requireMember,
   requireOfficer,
+  hasKillboardAccess,
+  requireKillboardAccess,
   requireAdmin,
   isRosterAdmin,
   requireRosterAdmin,

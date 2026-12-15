@@ -18,6 +18,10 @@ const server = http.createServer(app);
 require('./vod-ws').attach(server);
 server.listen(process.env.PORT || 3000, () => console.log('Web server running'));
 
+// Killboard data from Albion's API (kills, deaths, guild stats) — runs on
+// its own schedule, independent of the Discord bot being logged in.
+require('./killboard-poller').start();
+
 // Albion Event Bot - index.js
 // Posts sign-up forms for guild activities (CTA, Group Dungeon, Tracking, Ava
 // Dungeon, Other). Compositions now come from your own saved /comp entries

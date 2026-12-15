@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>(function(){try{var t=localStorage.getItem('rod-theme');if(t==='new'||t==='xmas')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Killboard — Rise of Dahalo</title>
+<meta name="description" content="Rise of Dahalo killboard and battleboard — live from Albion Online.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/builds.css">
+<link rel="stylesheet" href="css/events.css">
+<link rel="stylesheet" href="css/killboard.css">
+<link rel="stylesheet" href="css/theme-gilded.css">
+<link rel="stylesheet" href="css/theme-xmas.css">
+<link rel="stylesheet" href="css/overhaul.css">
+</head>
+<body class="ovh">
+
+<!-- HEADER -->
+<header class="site-header">
+  <a href="index.html" class="brand">
+    <div class="guild-mark">
+      <svg viewBox="0 0 24 24"><path d="M12 2L4 6v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V6l-8-4z"/><path d="M12 7v9M9 10l3-3 3 3" stroke="#0d0d0f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    </div>
+    <div class="header-text">
+      <h1>RISE OF DAHALO</h1>
+      <span class="eyebrow">Killboard</span>
+    </div>
+  </a>
+  <nav class="site-nav">
+    <a href="index.html">Home</a>
+    <a href="builds.html">Builds</a>
+    <a href="roster.html">Roster</a>
+    <a href="events.html" class="logged-in-only" id="events-nav-link">Events</a>
+    <a href="loot.html" class="logged-in-only" id="loot-nav-link">Loot Manager</a>
+    <a href="comps.html" class="officer-only" id="comps-nav-link">Compositions</a>
+    <a href="giveaways.html" class="logged-in-only" id="giveaways-nav-link">Giveaways</a>
+    <a href="killboard.html" class="killboard-only active" id="killboard-nav-link">Killboard</a>
+  </nav>
+  <div class="header-actions">
+    <div id="auth-control"></div>
+  </div>
+</header>
+
+<!-- GATE: anyone without preview access -->
+<div class="wrap section" id="gate-message" style="display:none">
+  <div class="section-head">
+    <h2 class="section-title">Page not found</h2>
+    <p class="section-sub">There's nothing here yet.</p>
+  </div>
+  <a class="cta-primary" href="index.html" style="display:inline-flex">Back to the home page</a>
+</div>
+
+<!-- LOADING STATE -->
+<div class="wrap section" id="kb-loading-view">
+  <div class="loading-state">
+    <div class="spinner spinner-lg"></div>
+    <span>Loading the killboard…</span>
+  </div>
+</div>
+
+<main id="kb-app" style="display:none">
+  <div class="ovh-head kb-head">
+    <div>
+      <div class="ovh-eyebrow">Rise Of Dahalo · Europe server · preview, only you can see this</div>
+      <h1 class="ovh-title" id="kb-title">Killboard</h1>
+      <p class="ovh-sub" id="kb-status">Live from Albion's official kill feed. Times are in your local time.</p>
+    </div>
+    <div class="kb-tabs" role="tablist" aria-label="View">
+      <button type="button" class="kb-tab" role="tab" id="kb-tab-kills" aria-controls="kb-kill-view" data-view="kills">Killboard</button>
+      <button type="button" class="kb-tab" role="tab" id="kb-tab-battles" aria-controls="kb-battle-view" data-view="battles">Battleboard</button>
+    </div>
+  </div>
+
+  <div class="kb-wrap">
+    <section class="kb-panel kb-stats" id="kb-stats" aria-label="Guild totals"></section>
+
+    <!-- KILLBOARD -->
+    <div class="kb-layout" id="kb-kill-view" role="tabpanel" aria-labelledby="kb-tab-kills">
+      <section class="kb-panel kb-feed" aria-label="Kills and deaths">
+        <div class="kb-filters">
+          <div class="kb-chips" role="group" aria-label="Show">
+            <button type="button" class="kb-chip" data-kind="all">All</button>
+            <button type="button" class="kb-chip" data-kind="kill">Kills</button>
+            <button type="button" class="kb-chip" data-kind="death">Deaths</button>
+          </div>
+          <span class="kb-sep" aria-hidden="true"></span>
+          <div class="kb-chips" role="group" aria-label="Time range">
+            <button type="button" class="kb-chip" data-range="24h">24 hours</button>
+            <button type="button" class="kb-chip" data-range="7d">7 days</button>
+            <button type="button" class="kb-chip" data-range="30d">30 days</button>
+          </div>
+          <label class="kb-search"><span class="sr-only">Search a player</span><input type="search" id="kb-search" placeholder="Search a player…"></label>
+        </div>
+        <div class="kb-list" id="kb-list"></div>
+        <button type="button" class="kb-chip kb-more" id="kb-more" hidden>Load older</button>
+      </section>
+      <aside class="kb-side">
+        <section class="kb-panel" id="kb-detail" aria-live="polite"></section>
+        <section class="kb-panel" id="kb-top-people"></section>
+        <section class="kb-panel" id="kb-top-weapons"></section>
+      </aside>
+    </div>
+
+    <!-- BATTLEBOARD -->
+    <div id="kb-battle-view" role="tabpanel" aria-labelledby="kb-tab-battles" hidden>
+      <section class="kb-panel kb-battles" aria-label="Battles">
+        <div class="kb-filters">
+          <div class="kb-chips" role="group" aria-label="Which fights">
+            <button type="button" class="kb-chip" data-bkills="0">Fights we were in</button>
+            <button type="button" class="kb-chip" data-bkills="1">Only fights we got kills in</button>
+          </div>
+          <span class="kb-sep" aria-hidden="true"></span>
+          <div class="kb-chips" role="group" aria-label="Fight size">
+            <button type="button" class="kb-chip" data-bsize="0">Any size</button>
+            <button type="button" class="kb-chip" data-bsize="10">10+ players</button>
+            <button type="button" class="kb-chip" data-bsize="20">20+</button>
+            <button type="button" class="kb-chip" data-bsize="50">50+</button>
+          </div>
+        </div>
+        <div class="kb-table-wrap">
+          <table class="kb-table">
+            <thead><tr><th scope="col">When</th><th scope="col" class="num">Players</th><th scope="col" class="num">Kills</th><th scope="col" class="num">Total fame</th><th scope="col">Top guilds (kills/deaths)</th><th scope="col" class="num">Rise Of Dahalo</th></tr></thead>
+            <tbody id="kb-battle-list"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="kb-panel kb-report" id="kb-report" hidden aria-live="polite"></section>
+    </div>
+  </div>
+</main>
+
+<script src="js/theme.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/item-map.js"></script>
+<script src="js/killboard.js"></script>
+<script src="js/site.js"></script>
+<script src="js/christmas.js"></script>
+</body>
+</html>

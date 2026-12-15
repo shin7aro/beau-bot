@@ -40,6 +40,7 @@ window.SITE_AUTH_READY = fetch('/auth/me', { credentials: 'same-origin' })
         rosterAdmin: Boolean(data.user.rosterAdmin),
         emojiAdmin: Boolean(data.user.emojiAdmin),
         themeManager: Boolean(data.user.themeManager),
+        killboard: Boolean(data.user.killboard),
       };
     }
     renderAuthControl();
@@ -57,6 +58,9 @@ function renderAuthControl() {
   document.querySelectorAll('.officer-only').forEach(el => el.classList.toggle('visible', role === 'officer' || role === 'admin'));
   document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('visible', role === 'admin'));
   document.querySelectorAll('.logged-in-only').forEach(el => el.classList.toggle('visible', loggedIn));
+  // Killboard preview: only accounts the server lists in KILLBOARD_USER_IDS.
+  const killboard = Boolean(window.SITE_AUTH && window.SITE_AUTH.killboard);
+  document.querySelectorAll('.killboard-only').forEach(el => el.classList.toggle('visible', killboard));
   document.querySelectorAll('.roster-admin-only').forEach(el => el.classList.toggle('visible', window.SITE_AUTH.rosterAdmin));
   document.querySelectorAll('.emoji-admin-only').forEach(el => el.classList.toggle('visible', window.SITE_AUTH.emojiAdmin));
 
@@ -85,6 +89,7 @@ function renderAuthControl() {
         <a class="auth-menu-item" href="roster.html">Roster</a>
         <a class="auth-menu-item" href="events.html">Events</a>
         <a class="auth-menu-item" href="giveaways.html">Giveaways</a>
+        ${window.SITE_AUTH.killboard ? '<a class="auth-menu-item" href="killboard.html">Killboard</a>' : ''}
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item" href="comps.html">Compositions</a>' : ''}
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item" href="attendance.html">Attendance</a>' : ''}
         ${(role === 'officer' || role === 'admin') ? '<a class="auth-menu-item auth-menu-item-beta" href="vod-review.html">VOD Review <span class="auth-menu-beta-pill">Beta</span></a>' : ''}

@@ -151,6 +151,7 @@ body.ovh .vod-request-card,
 body.ovh .sp-gear-block,
 body.ovh .pf-panel,
 body.ovh .gw-panel,
+body.ovh .kb-panel,
 body.ovh .ovh-next-up {
   background: var(--ovh-panel);
   -webkit-backdrop-filter: var(--ovh-blur);
@@ -349,4 +350,5 @@ body.ovh .ovh-next-btn:hover { filter: brightness(1.08); }
   body.ovh #toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   /* Giveaways stays reachable from the account menu; the tab bar has no room for a seventh tab */
   body.ovh .site-nav a[href="giveaways.html"] { display: none !important; }
+  body.ovh .site-nav a[href="killboard.html"] { display: none !important; }
 }

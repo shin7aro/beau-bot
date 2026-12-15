@@ -34,6 +34,8 @@ const announcementRender = require('./announcement-render');
 const giveawayStore = require('./giveaway-store');
 const giveawayRender = require('./giveaway-render');
 const giveawayLive = require('./giveaway-live');
+const killboardStore = require('./killboard-store');
+const killboardBattles = require('./killboard-battles');
 
 const router = express.Router();
 
@@ -156,6 +158,7 @@ router.get('/auth/me', async (req, res) => {
       ...req.user,
       rosterAdmin: auth.isRosterAdmin(req.user),
       emojiAdmin: auth.isEmojiAdmin(req.user),
+      killboard: auth.hasKillboardAccess(req.user),
       // A roster read failure shouldn't make the whole site look logged
       // out — just don't offer the theme switch until it can be checked.
       themeManager: await auth.isThemeManager(req.user).catch((err) => {
@@ -2011,6 +2014,97 @@ router.patch('/api/giveaways/:id', auth.requireOfficer, async (req, res) => {
   if (!out) return res.status(404).json({ error: 'Giveaway not found.' });
   activityStore.log(req.user, 'giveaway.prize', `Marked the "${out.record.prize}" prize as ${given ? 'handed out' : 'not handed out'}`);
   res.json(giveawayStore.summarize(out.record));
+});
+
+// ── KILLBOARD / BATTLEBOARD (preview — KILLBOARD_USER_IDS only) ─────────
+// Data comes from Albion's official API (Europe server) via
+// killboard-poller.js (kills & deaths, stored) and killboard-battles.js
+// (battles, cached). These routes only read those copies.
+const KB_RANGES = { '24h': 24 * 3600e3, '7d': 7 * 24 * 3600e3, '30d': 30 * 24 * 3600e3, all: Infinity };
+const KB_PAGE_MAX = 100;
+
+router.get('/api/killboard/summary', auth.requireKillboardAccess, async (req, res) => {
+  const s = await killboardStore.getState();
+  const now = Date.now();
+  const within = (ms) => s.events.filter((e) => now - e.ts <= ms);
+  const week = within(KB_RANGES['7d']);
+  res.json({
+    guild: s.guild,
+    guildFetchedAt: s.guildFetchedAt,
+    lastPollAt: s.lastPollAt,
+    lastPollError: s.lastPollError,
+    sweep: s.sweep,
+    stored: s.events.length,
+    oldest: s.events.length ? s.events[s.events.length - 1].ts : null,
+    week: {
+      kills: week.filter((e) => e.kind === 'kill').length,
+      deaths: week.filter((e) => e.kind === 'death').length,
+      killFame: week.filter((e) => e.kind === 'kill').reduce((a, e) => a + e.fame, 0),
+      deathFame: week.filter((e) => e.kind === 'death').reduce((a, e) => a + e.fame, 0),
+    },
+  });
+});
+
+// The kill/death feed. ?kind=all|kill|death &range=24h|7d|30d|all
+// &q=player name &before=<ts> (paging) — newest first, light rows (no gear).
+router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res) => {
+  const s = await killboardStore.getState();
+  const kind = ['kill', 'death'].includes(req.query.kind) ? req.query.kind : 'all';
+  const range = KB_RANGES[req.query.range] || KB_RANGES['7d'];
+  const q = String(req.query.q || '').trim().toLowerCase().slice(0, 40);
+  const before = Number(req.query.before) || Infinity;
+  const now = Date.now();
+  const matches = s.events.filter((e) =>
+    (kind === 'all' || e.kind === kind) &&
+    now - e.ts <= range &&
+    e.ts < before &&
+    (!q || e.killer.name.toLowerCase().includes(q) || e.victim.name.toLowerCase().includes(q)));
+  const page = matches.slice(0, KB_PAGE_MAX);
+  const light = (p) => ({ id: p.id, name: p.name, guild: p.guild, alliance: p.alliance, ip: p.ip, main: p.gear.main || null });
+  res.json({
+    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, killer: light(e.killer), victim: light(e.victim) })),
+    total: matches.length,
+    hasMore: matches.length > page.length,
+    // Leaderboards over everything that matched the filters (not just this page).
+    topKillers: tally(matches.filter((e) => e.kind === 'kill').map((e) => e.killer.name)),
+    topWeapons: tally(matches.filter((e) => e.kind === 'kill' && e.killer.gear.main).map((e) => baseItem(e.killer.gear.main))),
+    topVictims: tally(matches.filter((e) => e.kind === 'death').map((e) => e.victim.name)),
+  });
+});
+
+function baseItem(gear) {
+  // "T6_2H_BOW_HELL@2:3" → "2H_BOW_HELL" (what the page maps to a weapon name)
+  return String(gear).split(':')[0].replace(/^T\d+_/, '').replace(/@\d+$/, '');
+}
+function tally(list, limit = 8) {
+  const counts = new Map();
+  for (const v of list) counts.set(v, (counts.get(v) || 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, count]) => ({ name, count }));
+}
+
+router.get('/api/killboard/events/:id', auth.requireKillboardAccess, async (req, res) => {
+  const s = await killboardStore.getState();
+  const ev = s.events.find((e) => String(e.id) === String(req.params.id));
+  if (!ev) return res.status(404).json({ error: 'That kill is no longer on the killboard.' });
+  res.json(ev);
+});
+
+router.get('/api/killboard/battles', auth.requireKillboardAccess, async (req, res) => {
+  try {
+    res.json(await killboardBattles.listBattles());
+  } catch (err) {
+    res.status(503).json({ error: "Albion's servers aren't answering right now — try again in a minute." });
+  }
+});
+
+router.get('/api/killboard/battles/:id', auth.requireKillboardAccess, async (req, res) => {
+  if (!/^\d{1,15}$/.test(req.params.id)) return res.status(404).json({ error: 'Battle not found.' });
+  try {
+    res.json(await killboardBattles.battleReport(req.params.id));
+  } catch (err) {
+    if (err.status === 404) return res.status(404).json({ error: 'Albion has no record of that battle.' });
+    res.status(503).json({ error: "Albion's servers aren't answering right now — try again in a minute." });
+  }
 });
 
 // ── LOOT MANAGER ────────────────────────────────────────────────────────
