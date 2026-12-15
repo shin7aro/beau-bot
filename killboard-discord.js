@@ -10,7 +10,7 @@
 // an old and a new server overlap during a deploy.
 //
 // Channel: KILLBOARD_CHANNEL_ID, or the channel named KILLBOARD_CHANNEL_NAME
-// (default "beau-bot-phase-de-test" while this is being tested).
+// (default "killboard"; matched on its plain letters, so "╏💀╏killboard" counts).
 // KILLBOARD_AUTOPOST=0 turns the automatic posts off; the manual "Post
 // this" button on the killboard keeps working.
 // ──────────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ const store = require('./killboard-store');
 const { renderKillCard, leadMember } = require('./killboard-card');
 
 const CHANNEL_ID = process.env.KILLBOARD_CHANNEL_ID || '';
-const CHANNEL_NAME = process.env.KILLBOARD_CHANNEL_NAME || 'beau-bot-phase-de-test';
+const CHANNEL_NAME = process.env.KILLBOARD_CHANNEL_NAME || 'killboard';
 const AUTOPOST = process.env.KILLBOARD_AUTOPOST !== '0';
 const SITE_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const MAX_AGE_MS = 6 * 60 * 60 * 1000; // never auto-post kills older than this
