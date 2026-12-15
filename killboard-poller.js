@@ -28,7 +28,7 @@ const SWEEP_KILL_PAGES = 10; // up to ~500 older guild kills
 const SWEEP_BATTLE_PAGES = 4; // kills per battle: up to ~200
 // Bump when the sweep starts reading something new, so it runs once right
 // after the deploy instead of waiting for its next slot.
-const SWEEP_VERSION = 4;
+const SWEEP_VERSION = 5;
 
 let timer = null;
 let ticking = false;

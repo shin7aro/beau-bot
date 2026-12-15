@@ -185,7 +185,18 @@ function compactEvent(e, guildId) {
   const ours = killer.guildId === guildId ? 'kill' : victim.guildId === guildId ? 'death' : ourHelp ? 'assist' : null;
   if (!ours) return null;
   // Every helper from the guild (they get assist credit), then others up to 12.
-  const toHelper = (p) => ({ name: p.Name, guild: p.GuildName || '', ours: p.GuildId === guildId, damage: Math.round(Number(p.DamageDone) || 0), healing: Math.round(Number(p.SupportHealingDone) || 0) });
+  const toHelper = (p) => {
+    const h = { name: p.Name, guild: p.GuildName || '', ours: p.GuildId === guildId, damage: Math.round(Number(p.DamageDone) || 0), healing: Math.round(Number(p.SupportHealingDone) || 0) };
+    if (h.ours) {
+      // Enough to show a member on an assist row in place of the killer.
+      h.id = p.Id || '';
+      h.alliance = p.AllianceTag || p.AllianceName || '';
+      h.ip = Math.round(Number(p.AverageItemPower) || 0);
+      const main = p.Equipment && p.Equipment.MainHand;
+      h.main = main && main.Type ? `${main.Type}:${main.Quality || 0}` : null;
+    }
+    return h;
+  };
   const helpers = [
     ...others.filter((p) => p.GuildId === guildId),
     ...others.filter((p) => p.GuildId !== guildId).slice(0, 12),
@@ -213,13 +224,22 @@ async function addEvents(rawEvents, guildId) {
   let added = 0;
   for (const raw of rawEvents || []) {
     const ev = compactEvent(raw, guildId);
-    if (!ev || known.has(ev.id) || ev.ts < cutoff) continue;
+    if (!ev || ev.ts < cutoff) continue;
+    if (known.has(ev.id)) {
+      // Assists saved before members' weapon/IP were kept get the fuller copy.
+      const i = ev.kind === 'assist' ? state.events.findIndex((x) => x.id === ev.id) : -1;
+      if (i >= 0 && !(state.events[i].helpers || []).some((h) => h.ours && 'ip' in h)) {
+        state.events[i] = ev;
+        changedDays.add(dayOf(ev.ts));
+      }
+      continue;
+    }
     known.add(ev.id);
     state.events.push(ev);
     changedDays.add(dayOf(ev.ts));
     added += 1;
   }
-  if (!added) return 0;
+  if (!added && !changedDays.size) return 0;
 
   sortEvents(state.events);
   state.events = state.events.filter((e) => e.ts >= cutoff).slice(0, MAX_EVENTS);

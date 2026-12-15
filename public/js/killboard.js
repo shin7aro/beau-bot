@@ -153,6 +153,15 @@ function sideHtml(p, align) {
   return `<span class="kb-side-${align}">${align === 'l' ? tile + text : text + tile}</span>`;
 }
 
+// Under an assist row (our member shown on the left): who actually got the
+// kill, and any other members who helped.
+function killedByLine(e) {
+  const k = e.killer;
+  const others = (e.assists || []).filter((n) => !e.helper || n !== e.helper.name);
+  const with_ = others.length ? ` · with ${others.slice(0, 3).map(esc).join(', ')}${others.length > 3 ? ` +${others.length - 3}` : ''}` : '';
+  return `<span class="kb-with">Killed by <strong>${esc(k.name)}</strong>${k.guild ? ` (${esc(k.guild)})` : ''}${with_}</span>`;
+}
+
 // "Assisted by A, B, C +2" under a row, for guild members who helped.
 function assistLine(names) {
   if (!names || !names.length) return '';
@@ -168,13 +177,13 @@ function renderEvents() {
   } else {
     const openId = currentKillId();
     list.innerHTML = kb.events.map((e) => `
-      <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(`${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`)}">
+      <a class="kb-row is-${e.kind}${String(e.id) === openId ? ' is-open' : ''}" href="#kill-${e.id}" aria-label="${esc(e.kind === 'assist' && e.helper ? `${e.helper.name} helped kill ${e.victim.name}, killed by ${e.killer.name}, ${fmtNum(e.fame)} fame` : `${e.killer.name} killed ${e.victim.name}, ${fmtNum(e.fame)} fame${e.assists && e.assists.length ? `, assisted by ${e.assists.join(', ')}` : ''}`)}">
         <span class="kb-when"><span class="num">${fmtWhen(e.ts)}</span><span>${plural(e.players, 'player')}</span></span>
-        ${sideHtml(e.killer, 'l')}
+        ${sideHtml(e.kind === 'assist' && e.helper ? e.helper : e.killer, 'l')}
         <span class="kb-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>${e.kind}</span></span>
         ${sideHtml(e.victim, 'r')}
         <span class="kb-fame"><span class="kb-fame-v">${fmtNum(e.fame)}</span><span>kill fame</span></span>
-        ${assistLine(e.assists)}
+        ${e.kind === 'assist' ? killedByLine(e) : assistLine(e.assists)}
       </a>`).join('');
   }
   $('kb-more').hidden = !kb.hasMore;

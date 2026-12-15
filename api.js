@@ -2069,7 +2069,7 @@ router.get('/api/killboard/events', auth.requireKillboardAccess, async (req, res
   const light = (p) => ({ id: p.id, name: p.name, guild: p.guild, alliance: p.alliance, ip: p.ip, main: p.gear.main || null });
   const guildName = (s.guild && s.guild.name) || 'Rise Of Dahalo';
   res.json({
-    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName) })),
+    events: page.map((e) => ({ id: e.id, ts: e.ts, kind: e.kind, fame: e.fame, players: e.players, battleId: e.battleId, killer: light(e.killer), victim: light(e.victim), assists: ourHelpers(e, guildName), helper: e.kind === 'assist' ? leadHelper(e, guildName) : undefined })),
     total: matches.length,
     hasMore: matches.length > page.length,
     // Leaderboards over everything that matched the filters (not just this page).
@@ -2089,6 +2089,14 @@ function baseItem(gear) {
 function ourHelpers(e, guildName) {
   if (e.kind === 'death') return [];
   return (e.helpers || []).filter((h) => (h.ours !== undefined ? h.ours : h.guild === guildName)).map((h) => h.name);
+}
+// On an assist, the member shown in the killer's place: whoever of ours
+// did the most damage (or healing, for a support-only fight).
+function leadHelper(e, guildName) {
+  const ours = (e.helpers || []).filter((h) => (h.ours !== undefined ? h.ours : h.guild === guildName));
+  if (!ours.length) return null;
+  const h = ours.slice().sort((a, b) => (b.damage - a.damage) || (b.healing - a.healing))[0];
+  return { id: h.id || '', name: h.name, guild: h.guild, alliance: h.alliance || '', ip: h.ip || 0, main: h.main || null };
 }
 // Per-member kills (final blows) and assists over the matched events.
 function playerBoard(events, guildName, limit = 8) {
