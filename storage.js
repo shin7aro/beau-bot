@@ -57,6 +57,26 @@ class StorageError extends Error {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Every Upstash request gives up after 10 s (response body included), so
+// a stalled connection fails and gets retried instead of hanging: with no
+// limit, three stalled tries could hold a Discord button for 15 minutes,
+// past the point where Discord accepts the bot's answer.
+const UPSTASH_TIMEOUT_MS = 10000;
+async function upstashFetch(url, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTASH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { ...opts, signal: controller.signal });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, json: async () => JSON.parse(text) };
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error(`Upstash didn't answer within ${UPSTASH_TIMEOUT_MS / 1000}s`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function withRetries(label, fn) {
   let lastErr;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -88,7 +108,7 @@ function parseStored(raw, label) {
 async function loadJSON(key, localPath) {
   if (REDIS_ENABLED) {
     return withRetries(`load "${key}"`, async () => {
-      const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
+      const res = await upstashFetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
         headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
       });
       if (!res.ok) throw new Error(`Upstash GET ${key} -> HTTP ${res.status}`);
@@ -110,7 +130,7 @@ async function saveJSON(key, localPath, value) {
 
   if (REDIS_ENABLED) {
     await withRetries(`save "${key}"`, async () => {
-      const res = await fetch(UPSTASH_URL, {
+      const res = await upstashFetch(UPSTASH_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${UPSTASH_TOKEN}`,
@@ -187,7 +207,7 @@ function saveJSONBestEffort(key, localPath, value) {
 async function loadJSONByCommand(key, localPath) {
   if (!REDIS_ENABLED) return loadJSON(key, localPath);
   return withRetries(`load "${key}"`, async () => {
-    const res = await fetch(UPSTASH_URL, {
+    const res = await upstashFetch(UPSTASH_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(['GET', key]),
@@ -209,7 +229,7 @@ function deleteJSONBestEffort(key, localPath) {
     try {
       if (REDIS_ENABLED) {
         await withRetries(`delete "${key}"`, async () => {
-          const res = await fetch(UPSTASH_URL, {
+          const res = await upstashFetch(UPSTASH_URL, {
             method: 'POST',
             headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
             body: JSON.stringify(['DEL', key]),
@@ -241,7 +261,7 @@ async function claimOnce(key, ttlSec) {
     localClaims.set(key, now + ttlSec * 1000);
     return true;
   }
-  const res = await fetch(UPSTASH_URL, {
+  const res = await upstashFetch(UPSTASH_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(['SET', key, '1', 'NX', 'EX', String(ttlSec)]),

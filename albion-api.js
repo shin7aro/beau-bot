@@ -22,9 +22,32 @@ class AlbionApiError extends Error {
   }
 }
 
+// Albion answers HTTP 429 ("too many requests") when called too often, so
+// every request in the app goes through one queue: at most one start every
+// MIN_GAP_MS, and after a 429 everything waits out a cool-down (the
+// server's Retry-After, or 30 s) before trying again.
+const MIN_GAP_MS = 500;
+const COOLDOWN_MS = 30000;
+let nextSlot = 0;
+let cooldownUntil = 0;
+let throttled = 0; // 429s seen, for the log
+
+async function waitForSlot() {
+  for (;;) {
+    const now = Date.now();
+    const at = Math.max(now, nextSlot, cooldownUntil);
+    nextSlot = at + MIN_GAP_MS;
+    if (at > now) await new Promise((r) => setTimeout(r, at - now));
+    // A 429 may have started a cool-down while this request was waiting:
+    // then queue up again behind it.
+    if (Date.now() >= cooldownUntil) return;
+  }
+}
+
 async function get(path, { retries = 2 } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    await waitForSlot();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
@@ -33,6 +56,12 @@ async function get(path, { retries = 2 } = {}) {
         headers: { Accept: 'application/json', 'User-Agent': 'beau-bot (Rise of Dahalo guild site)' },
       });
       if (res.status === 404) throw new AlbionApiError('Not found on the Albion API.', 404);
+      if (res.status === 429) {
+        const wait = (Number(res.headers.get('retry-after')) || 0) * 1000 || COOLDOWN_MS;
+        cooldownUntil = Math.max(cooldownUntil, Date.now() + wait);
+        throttled += 1;
+        if (throttled === 1 || throttled % 20 === 0) console.warn(`Albion API: rate limited (${throttled} so far) — pausing all requests for ${Math.round(wait / 1000)} s`);
+      }
       if (!res.ok) throw new AlbionApiError(`Albion API answered HTTP ${res.status}.`, res.status);
       return await res.json();
     } catch (err) {

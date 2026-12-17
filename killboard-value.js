@@ -104,7 +104,7 @@ async function backfillInventories() {
 // few times while the fight may still be growing (first 30 minutes).
 const BATTLE_GROWING_MS = 30 * 60 * 1000;
 const BATTLE_REFRESH_MS = 5 * 60 * 1000;
-const BATTLES_PER_RUN = 20;
+const BATTLES_PER_RUN = 8;
 let sizing = false;
 
 async function fillBattleSizes() {
