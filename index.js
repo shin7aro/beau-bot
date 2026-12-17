@@ -312,6 +312,20 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
 });
 
+// Discord rate limits, logged (at most once a minute per route) so a slow
+// bot can be traced: a reply stuck behind a limit shows up here.
+const rateLogAt = new Map();
+client.rest.on('rateLimited', (info) => {
+  const key = `${info.global ? 'GLOBAL' : info.route}`;
+  const now = Date.now();
+  if (now - (rateLogAt.get(key) || 0) < 60000) return;
+  rateLogAt.set(key, now);
+  console.warn(`Discord rate limit: ${info.global ? 'GLOBAL' : `${info.method} ${info.route}`} — waiting ${Math.round((info.retryAfter || info.timeToReset || 0) / 1000)} s (limit ${info.limit}, scope ${info.scope || '?'})`);
+});
+client.rest.on('invalidRequestWarning', (info) => {
+  console.warn(`Discord: ${info.count} invalid requests in the last 10 minutes (Discord blocks the bot for an hour at 10,000) — ${Math.round(info.remainingTime / 1000)} s left in the window`);
+});
+
 // Hands the live client to the site's REST API (see api.js's setClient) so
 // site-triggered actions that need to touch Discord — currently just the
 // events page's "Ping" button — can post/edit messages through the same

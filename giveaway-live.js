@@ -283,36 +283,61 @@ function leaveRow(id) {
   );
 }
 
+// Discord gives a bot 3 s to answer a button. That first answer goes out
+// straight away, while later edits of a deferred reply ("thinking…") can
+// sit in discord.js's rate-limit queue — long enough, at times, to pass the
+// 15 minutes Discord allows ("Invalid Webhook Token"). So when the work is
+// done within FAST_MS, it's answered in that first response; only slow
+// cases fall back to defer + edit.
+const FAST_MS = 2000;
+const SLOW = Symbol('slow');
+async function answer(interaction, work, { update = false } = {}) {
+  const { MessageFlags } = require('discord.js');
+  const job = work();
+  job.catch(() => {}); // handled below either way
+  const first = await Promise.race([job, new Promise((r) => setTimeout(() => r(SLOW), FAST_MS))]);
+  if (first !== SLOW) {
+    if (update) return interaction.update(first);
+    return interaction.reply({ ...first, flags: MessageFlags.Ephemeral });
+  }
+  const started = Date.now();
+  if (update) await interaction.deferUpdate();
+  else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const payload = await job;
+  await interaction.editReply(payload);
+  const took = Date.now() - started;
+  if (took > 10000) console.warn(`Giveaway: a button answer took ${Math.round(took / 1000)} s to reach Discord`);
+}
+
 async function handleButton(interaction) {
   const [action, id] = interaction.customId.split(':');
   if (action === 'giveaway_enter') {
-    await interaction.deferReply({ ephemeral: true });
-    if (!hasDahaloRole(interaction.member)) {
-      await interaction.editReply({ content: 'Only members with the Dahalo role can enter giveaways.' });
-      return;
-    }
-    const user = { id: interaction.user.id, username: interaction.member.displayName || interaction.user.username };
-    const out = await giveawayStore.enter(id, user, (record) => eligibilityReason(record, user.id));
-    if (out.error === 'not_found') { await interaction.editReply({ content: 'This giveaway no longer exists.' }); return; }
-    if (out.error === 'closed') { await interaction.editReply({ content: 'This giveaway has ended, so it no longer takes entries.' }); return; }
-    if (out.error === 'not_eligible') { await interaction.editReply({ content: out.reason }); return; }
-    const ends = Math.floor(out.record.endsAt / 1000);
-    await interaction.editReply({
-      content: out.already
-        ? `You're already in this giveaway. Winners are drawn <t:${ends}:R>.`
-        : `You're in! Winners are drawn <t:${ends}:R>.`,
-      components: [leaveRow(id)],
+    await answer(interaction, async () => {
+      if (!hasDahaloRole(interaction.member)) return { content: 'Only members with the Dahalo role can enter giveaways.' };
+      const user = { id: interaction.user.id, username: interaction.member.displayName || interaction.user.username };
+      const out = await giveawayStore.enter(id, user, (record) => eligibilityReason(record, user.id));
+      if (out.error === 'not_found') return { content: 'This giveaway no longer exists.' };
+      if (out.error === 'closed') return { content: 'This giveaway has ended, so it no longer takes entries.' };
+      if (out.error === 'not_eligible') return { content: out.reason };
+      if (!out.already) scheduleRefresh(id);
+      const ends = Math.floor(out.record.endsAt / 1000);
+      return {
+        content: out.already
+          ? `You're already in this giveaway. Winners are drawn <t:${ends}:R>.`
+          : `You're in! Winners are drawn <t:${ends}:R>.`,
+        components: [leaveRow(id)],
+      };
     });
-    if (!out.already) scheduleRefresh(id);
     return;
   }
   if (action === 'giveaway_leave') {
-    await interaction.deferUpdate();
-    const out = await giveawayStore.leave(id, interaction.user.id);
-    if (out.error === 'not_found') { await interaction.editReply({ content: 'This giveaway no longer exists.', components: [] }); return; }
-    if (out.error === 'closed') { await interaction.editReply({ content: 'This giveaway has ended, so entries can no longer change.', components: [] }); return; }
-    await interaction.editReply({ content: "You've left the giveaway. Press Enter giveaway on the message to join again.", components: [] });
-    if (out.removed) scheduleRefresh(id);
+    await answer(interaction, async () => {
+      const out = await giveawayStore.leave(id, interaction.user.id);
+      if (out.error === 'not_found') return { content: 'This giveaway no longer exists.', components: [] };
+      if (out.error === 'closed') return { content: 'This giveaway has ended, so entries can no longer change.', components: [] };
+      if (out.removed) scheduleRefresh(id);
+      return { content: "You've left the giveaway. Press Enter giveaway on the message to join again.", components: [] };
+    }, { update: true });
   }
 }
 
