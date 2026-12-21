@@ -1414,7 +1414,7 @@ async function openEventForm(mode) {
       </div>
       <div class="modal-field">
         <label>Start time (local)</label>
-        <input type="text" id="ef-time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="21:00" value="${localStart.time}">
+        <input type="text" id="ef-time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="21:00" aria-describedby="ef-time-utc" value="${localStart.time}">
       </div>
     </div>
     <div class="modal-field">
@@ -1477,6 +1477,18 @@ async function openEventForm(mode) {
       utcPreview.innerHTML = '<span class="event-time-preview-empty">UTC time fills in automatically.</span>';
     }
   };
+  // Phone number pads often have no ":" — typing digits fills it in
+  // ("2100" → "21:00"); deleting leaves the box alone.
+  timeInput.addEventListener('input', ev => {
+    if (ev.inputType && ev.inputType.startsWith('delete')) return;
+    const formatted = EventTime.formatTimeTyping(timeInput.value);
+    if (formatted !== timeInput.value) timeInput.value = formatted;
+  });
+  timeInput.addEventListener('blur', () => {
+    const t = EventTime.parseTimeInput(timeInput.value);
+    if (t && t.hour <= 23 && t.minute <= 59) timeInput.value = `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`;
+    updateTimePreview();
+  });
   [dateInput, timeInput].forEach(input => input.addEventListener('input', updateTimePreview));
   updateTimePreview();
 
@@ -1502,7 +1514,7 @@ async function submitEventForm(isEdit) {
     } else if (!hasDate || !hasTime) {
       showToast('Pick both a start date and a 24-hour time.'); return;
     } else {
-      showToast('Enter a valid date and a 24-hour time like 21:00.'); return;
+      showToast('Enter a valid date and a 24-hour time like 21:00 (or 2100).'); return;
     }
   } else {
     // Editing an event that already started is fine as long as its start

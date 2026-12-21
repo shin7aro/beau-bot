@@ -8,7 +8,26 @@
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const DATE_INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-  const TIME_INPUT_RE = /^(\d{1,2}):(\d{2})$/;
+  // 24-hour time, typed loosely: mobile number pads often have no ":", so
+  // "21:00", "2100", "21h00", "21h", "21.00", "21 00", "930" (9:30) and
+  // "21" all count.
+  function parseTimeInput(value) {
+    const v = String(value || '').trim().toLowerCase();
+    let m = v.match(/^(\d{1,2})\s*[:h.,\s]\s*(\d{2})$/) || v.match(/^(\d{1,2})\s*h$/);
+    if (m) return { hour: Number(m[1]), minute: Number(m[2] || 0) };
+    if (/^\d{1,2}$/.test(v)) return { hour: Number(v), minute: 0 };
+    if (/^\d{3,4}$/.test(v)) return { hour: Number(v.slice(0, v.length - 2)), minute: Number(v.slice(-2)) };
+    return null;
+  }
+
+  // Formats what's typed in the time box as digits come in: "2100" shows as
+  // "21:00", "930" as "9:30". Leaves anything with its own separator alone.
+  function formatTimeTyping(value) {
+    const v = String(value || '');
+    if (!/^\d{3,4}$/.test(v)) return v;
+    if (v.length === 3 && Number(v.slice(0, 2)) > 23) return `${v[0]}:${v.slice(1)}`;
+    return `${v.slice(0, 2)}:${v.slice(2)}`;
+  }
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -24,14 +43,13 @@
   function parseLocalInput(dateValue, timeValue) {
     if (typeof dateValue !== 'string' || typeof timeValue !== 'string') return null;
     const dateMatch = dateValue.trim().match(DATE_INPUT_RE);
-    const timeMatch = timeValue.trim().match(TIME_INPUT_RE);
-    if (!dateMatch || !timeMatch) return null;
+    const time = parseTimeInput(timeValue);
+    if (!dateMatch || !time) return null;
 
     const year = Number(dateMatch[1]);
     const month = Number(dateMatch[2]);
     const day = Number(dateMatch[3]);
-    const hour = Number(timeMatch[1]);
-    const minute = Number(timeMatch[2]);
+    const { hour, minute } = time;
     if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
 
     const d = new Date(year, month - 1, day, hour, minute, 0, 0);
@@ -126,6 +144,8 @@
 
   window.EventTime = {
     parseLocalInput,
+    parseTimeInput,
+    formatTimeTyping,
     toLocalInputValues,
     formatLocalDateTime,
     formatUtcDateTime,
