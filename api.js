@@ -1502,6 +1502,13 @@ function cleanGiveawayConfig(body) {
   } else {
     return { error: 'Choose who can enter.' };
   }
+  // People officers quietly keep out of a draw-now giveaway. They still
+  // show in the officers' list (to put them back), but can't be drawn.
+  if (config.pool.mode !== 'signup' && Array.isArray(body && body.keepOut) && body.keepOut.length) {
+    const ids = [...new Set(body.keepOut.map(String).filter((id) => DISCORD_ID_RE.test(id)))];
+    if (ids.length > 500) return { error: 'Too many people kept out.' };
+    if (ids.length) config.keepOut = ids;
+  }
   return { config };
 }
 
@@ -1557,8 +1564,10 @@ async function computeGiveawayEntrants(config) {
   const recent = config.exclude.recentWinners
     ? await giveawayStore.recentWinnerIds(Date.now() - GIVEAWAY_RECENT_WINNER_DAYS * DAY_MS)
     : new Set();
-  const left = { notInGuild: 0, officers: 0, inactive: 0, recentWinners: 0 };
+  const left = { notInGuild: 0, officers: 0, inactive: 0, recentWinners: 0, hidden: 0 };
+  const keepOut = new Set(config.keepOut || []);
   const entrants = [];
+  const keptOut = [];
   for (const [id, count] of ops) {
     const member = byId.get(id);
     if (!member) { left.notInGuild += 1; continue; }
@@ -1566,18 +1575,22 @@ async function computeGiveawayEntrants(config) {
     if (config.exclude.officers && OFFICER_TIERS.has(entry.tier)) { left.officers += 1; continue; }
     if (config.exclude.inactive && entry.inactive) { left.inactive += 1; continue; }
     if (recent.has(id)) { left.recentWinners += 1; continue; }
-    entrants.push({
+    const person = {
       id,
       username: member.username,
       avatar: member.avatar || null,
       tier: entry.tier,
       ops: count,
       tickets: config.tickets === 'per_op' ? Math.max(1, count) : 1,
-    });
+    };
+    if (keepOut.has(id)) { left.hidden += 1; keptOut.push(person); continue; }
+    entrants.push(person);
   }
-  entrants.sort((a, b) => b.tickets - a.tickets || b.ops - a.ops || a.username.localeCompare(b.username));
+  const byOdds = (a, b) => b.tickets - a.tickets || b.ops - a.ops || a.username.localeCompare(b.username);
+  entrants.sort(byOdds);
+  keptOut.sort(byOdds);
   const totalTickets = entrants.reduce((sum, e) => sum + e.tickets, 0);
-  return { entrants, totalTickets, left, scopeLabel };
+  return { entrants, keptOut, totalTickets, left, scopeLabel };
 }
 
 // The @Dahalo role's id in the channel's server, for giveaway pings.
@@ -1906,6 +1919,7 @@ router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
       winners,
       winnersRequested: count,
       entrantCount: pool.entrants.length,
+      keptOutCount: pool.keptOut.length,
       totalTickets: pool.totalTickets,
       scopeLabel: pool.scopeLabel,
     });
@@ -1918,6 +1932,7 @@ router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
     config,
     scopeLabel: pool.scopeLabel,
     entrants: pool.entrants.map(({ avatar, ...e }) => e),
+    keptOut: pool.keptOut.map(({ avatar, ...e }) => e),
     totalTickets: pool.totalTickets,
     left: pool.left,
     winners,
@@ -1926,7 +1941,7 @@ router.post('/api/giveaways/draw', auth.requireOfficer, async (req, res) => {
   activityStore.log(
     req.user,
     'giveaway.draw',
-    `Drew ${winners.length} winner${winners.length === 1 ? '' : 's'} for "${prize}" (${pool.scopeLabel}, ${pool.entrants.length} entered)`
+    `Drew ${winners.length} winner${winners.length === 1 ? '' : 's'} for "${prize}" (${pool.scopeLabel}, ${pool.entrants.length} entered${pool.keptOut.length ? `, ${pool.keptOut.length} kept out` : ''})`
   );
 
   let postError = null;

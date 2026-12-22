@@ -130,6 +130,17 @@
   .gw-draw-row .btn { flex: 1 1 100%; justify-content: center; }
   .gw-share { min-width: 110px; }
 }
+/* base.css turns every .btn into a 44px icon button on phones; these
+   small giveaway buttons have text only, so keep their normal width. */
+@media (max-width: 900px) {
+  .btn.gw-btn-sm { width: auto; padding: 0 14px; }
+}
+/* Small phones: names and the keep-out buttons on one screen (the dimmed
+   row and its "Put back in the draw" button show who's kept out). */
+@media (max-width: 560px) {
+  .gw-preview .gw-table th:nth-child(2), .gw-preview .gw-table td:nth-child(2),
+  .gw-preview .gw-table th:nth-child(4), .gw-preview .gw-table td:nth-child(4) { display: none; }
+}
 
 /* ── open giveaways (every member) ── */
 .gw-open-list { display: flex; flex-direction: column; gap: 12px; }
@@ -180,8 +191,8 @@
 .gw-settings input:focus-visible, .gw-settings select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .gw-settings .gw-field label { font-size: 13px; font-weight: 600; color: var(--ink); }
 .gw-reminders { flex: 1 1 260px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 18px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface-2); }
-.gw-entries tr.is-hidden td { opacity: 0.6; }
-.gw-entries tr.is-hidden td:last-child { opacity: 1; }
+.gw-entries tr.is-hidden td, #gw-entrants tr.is-hidden td { opacity: 0.6; }
+.gw-entries tr.is-hidden td:last-child, #gw-entrants tr.is-hidden td:last-child { opacity: 1; }
 .gw-status.is-hidden { border-color: var(--dps); color: var(--dps); }
 .gw-entry-action { text-align: right; white-space: nowrap; }
 .gw-danger-row { padding-top: 16px; border-top: 1px solid var(--line); }

@@ -25,6 +25,7 @@ const gw = {
   preview: null,          // last /preview result
   previewSeq: 0,          // ignores out-of-order preview responses
   picked: new Set(),      // hand-picked user ids
+  keptOut: new Set(),     // ids officers keep out of a draw-now giveaway
   current: null,          // giveaway shown in the result panel
   history: [],
   busy: false,
@@ -85,6 +86,7 @@ function readSettings() {
   }
   return {
     pool,
+    keepOut: mode === 'signup' ? [] : [...gw.keptOut],
     tickets: ticketMode(),
     exclude: {
       officers: $('gw-ex-officers').checked,
@@ -198,7 +200,8 @@ function leftNote(left) {
   if (left.recentWinners) parts.push(`${plural(left.recentWinners, 'recent winner')}`);
   if (left.inactive) parts.push(`${left.inactive} inactive`);
   if (left.notInGuild) parts.push(`${left.notInGuild} no longer in the Discord`);
-  const total = (left.officers || 0) + (left.recentWinners || 0) + (left.inactive || 0) + (left.notInGuild || 0);
+  if (left.hidden) parts.push(`${left.hidden} kept out by officers`);
+  const total = (left.officers || 0) + (left.recentWinners || 0) + (left.inactive || 0) + (left.notInGuild || 0) + (left.hidden || 0);
   return total ? `${people(total)} left out: ${parts.join(', ')}.` : 'Nobody left out.';
 }
 
@@ -209,24 +212,45 @@ function renderPreview(result, message) {
   if (!result) {
     $('gw-totals').textContent = '';
     $('gw-left-note').textContent = '';
-    body.innerHTML = `<tr><td colspan="4" class="gw-empty">${escapeHtml(message || 'Nobody can enter yet.')}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="5" class="gw-empty">${escapeHtml(message || 'Nobody can enter yet.')}</td></tr>`;
     drawBtn.disabled = true;
     testBtn.disabled = true;
     return;
   }
   const { entrants, totalTickets, left } = result;
+  const keptOut = result.keptOut || [];
   $('gw-totals').innerHTML = `<strong>${entrants.length}</strong> ${entrants.length === 1 ? 'person' : 'people'} · <strong>${totalTickets}</strong> ${totalTickets === 1 ? 'ticket' : 'tickets'}`;
   $('gw-left-note').textContent = leftNote(left);
   const max = Math.max(1, ...entrants.map((e) => e.tickets));
-  body.innerHTML = entrants.length
-    ? entrants.map((e) => `
+  const person = (e) => `<td><span class="gw-person"><img src="${window.discordAvatarUrl(e.id, e.avatar, 32)}" alt="" loading="lazy"><span>${escapeHtml(e.username)}</span></span></td>`;
+  const rows = entrants.map((e) => `
       <tr>
-        <td><span class="gw-person"><img src="${window.discordAvatarUrl(e.id, e.avatar, 32)}" alt="" loading="lazy"><span>${escapeHtml(e.username)}</span></span></td>
+        ${person(e)}
         <td class="num">${e.ops}</td>
         <td class="num">${e.tickets}</td>
         <td><span class="gw-share"><span class="gw-bar"><span style="width:${Math.round((e.tickets / max) * 100)}%"></span></span><span class="num">${pct(e.tickets, totalTickets)}</span></span></td>
-      </tr>`).join('')
-    : '<tr><td colspan="4" class="gw-empty">Nobody can enter with these settings.</td></tr>';
+        <td class="gw-entry-action"><button type="button" class="btn gw-btn-sm" data-keep="${escapeHtml(e.id)}" data-out="1">Keep out of the draw</button></td>
+      </tr>`);
+  // Kept-out people stay listed (dimmed) so they can be put back.
+  for (const e of keptOut) {
+    rows.push(`
+      <tr class="is-hidden">
+        ${person(e)}
+        <td class="num">${e.ops}</td>
+        <td class="num">${e.tickets}</td>
+        <td><span class="gw-status is-hidden">Kept out by officers</span></td>
+        <td class="gw-entry-action"><button type="button" class="btn gw-btn-sm" data-keep="${escapeHtml(e.id)}" data-out="0">Put back in the draw</button></td>
+      </tr>`);
+  }
+  // Keep keyboard focus on the person's button across the redraw.
+  const focusedId = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.keep : null;
+  body.innerHTML = rows.length
+    ? rows.join('')
+    : '<tr><td colspan="5" class="gw-empty">Nobody can enter with these settings.</td></tr>';
+  if (focusedId) {
+    const again = body.querySelector(`[data-keep="${CSS.escape(focusedId)}"]`);
+    if (again) again.focus();
+  }
   drawBtn.disabled = !entrants.length;
   testBtn.disabled = !entrants.length;
 }
@@ -244,9 +268,10 @@ async function draw(test) {
   if (!test) {
     const channel = gw.options.channels.find((c) => c.id === channelId);
     const entrants = gw.preview ? gw.preview.entrants.length : 0;
+    const kept = gw.preview && gw.preview.keptOut ? gw.preview.keptOut.length : 0;
     const ok = await window.confirmDialog({
       title: `Draw ${plural(count, 'winner')}?`,
-      message: `Prize: ${prize}. Drawing from ${people(entrants)}. The result is saved${channel ? ` and posted in #${channel.name}, pinging the winners` : ''}.`,
+      message: `Prize: ${prize}. Drawing from ${people(entrants)}${kept ? ` (${kept} kept out)` : ''}. The result is saved${channel ? ` and posted in #${channel.name}, pinging the winners` : ''}.`,
       confirmLabel: 'Draw now',
       danger: false,
     });
@@ -621,6 +646,7 @@ function renderResult() {
   if (r.status === 'open' || r.status === 'drawing' || r.status === 'cancelled') { renderOpenRecord(r, el); return; }
   const test = r.test === true;
   const total = r.totalTickets || 0;
+  const keptOutCount = r.keptOutCount || (r.keptOut || []).length;
   const cards = (r.winners || []).map((w, i) => `
     <div class="gw-winner">
       <img src="${avatarFor(w.id)}" alt="" class="gw-winner-avatar">
@@ -658,7 +684,7 @@ function renderResult() {
   el.innerHTML = `
     <div class="gw-result-head">
       <h2 class="gw-h2">${test ? 'Test draw: ' : ''}${escapeHtml(r.prize)}</h2>
-      <span class="gw-muted">${test ? 'Not saved' : `${fmtDate(r.drawnAt || r.createdAt)} · by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`} · ${escapeHtml(r.scopeLabel || '')} · ${r.entries ? `${plural(r.entries.length, 'entry')}, ${(r.entrants || []).length} eligible` : `${people(r.entrantCount || (r.entrants || []).length)}, ${plural(total, 'ticket')}`}</span>
+      <span class="gw-muted">${test ? 'Not saved' : `${fmtDate(r.drawnAt || r.createdAt)} · by ${escapeHtml(r.drawnBy ? r.drawnBy.username : '?')}`} · ${escapeHtml(r.scopeLabel || '')} · ${r.entries ? `${plural(r.entries.length, 'entry')}, ${(r.entrants || []).length} eligible` : `${people(r.entrantCount || (r.entrants || []).length)}, ${plural(total, 'ticket')}${keptOutCount ? ` · ${keptOutCount} kept out by officers` : ''}`}</span>
     </div>
     <div class="gw-winners">${cards || '<p class="gw-muted">No winners.</p>'}</div>
     ${short}${actions}${rerolls}`;
@@ -843,6 +869,15 @@ async function init() {
     else if (e.target.id === 'gw-count') syncFormUi();
   });
   $('gw-draw').addEventListener('click', () => draw(false));
+  // "Keep out of the draw" / "Put back in the draw" on the Who's in list.
+  $('gw-entrants').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-keep]');
+    if (!btn) return;
+    const id = btn.dataset.keep;
+    if (btn.dataset.out === '1') gw.keptOut.add(id); else gw.keptOut.delete(id);
+    btn.textContent = btn.dataset.out === '1' ? 'Keeping out…' : 'Putting back…';
+    loadPreview();
+  });
   $('gw-start').addEventListener('click', startOpen);
   $('gw-test').addEventListener('click', () => draw(true));
 

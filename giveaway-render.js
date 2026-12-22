@@ -24,6 +24,11 @@ function pingPrefix(pingRoleId) {
 
 function buildResultMessage(record, { pingRoleId = null } = {}) {
   const winners = record.winners || [];
+  // People kept out by officers still count here, like on an open
+  // giveaway, so the public numbers don't give them away.
+  const keptOut = record.keptOut || [];
+  const shownPeople = ((record.entrants || []).length || record.entrantCount || 0) + keptOut.length;
+  const shownTickets = (record.totalTickets || 0) + keptOut.reduce((sum, e) => sum + (e.tickets || 0), 0);
   const mentions = winners.map((w) => `<@${w.id}>`);
   const embed = new EmbedBuilder()
     .setColor(GIVEAWAY_COLOR)
@@ -34,7 +39,7 @@ function buildResultMessage(record, { pingRoleId = null } = {}) {
       { name: 'Who could enter', value: String(record.scopeLabel || '—').slice(0, 1024) },
       {
         name: 'Entries',
-        value: `${plural((record.entrants || []).length || record.entrantCount || 0, 'person')} · ${plural(record.totalTickets || 0, 'ticket')}`,
+        value: `${shownPeople} ${shownPeople === 1 ? 'person' : 'people'} · ${plural(shownTickets, 'ticket')}`,
         inline: true,
       }
     )
