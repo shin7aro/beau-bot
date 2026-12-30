@@ -139,10 +139,11 @@ async function fillBattleSizes() {
 }
 
 function tick() {
-  backfillInventories();
-  fillBattleSizes();
+  const health = require('./health');
+  health.track('killboard inventories', backfillInventories);
+  health.track('killboard battle sizes', fillBattleSizes);
   // New kills go to Discord once valued (see killboard-discord.js).
-  return valueReady().then(() => require('./killboard-discord').autoPost());
+  return health.track('killboard values', valueReady).then(() => require('./killboard-discord').autoPost());
 }
 
 function start() {

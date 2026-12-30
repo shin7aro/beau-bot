@@ -142,8 +142,9 @@ async function eventsWithBattles() {
 
 function start() {
   if (timer) return;
-  timer = setInterval(scan, RUN_EVERY_MS);
-  setTimeout(scan, 45000);
+  const tracked = () => require('./health').track('battleboard scan', scan);
+  timer = setInterval(tracked, RUN_EVERY_MS);
+  setTimeout(tracked, 45000);
 }
 
 module.exports = { start, scan, eventsWithBattles, windowFor, WINDOW_MS };

@@ -170,7 +170,7 @@ async function maybeSweep() {
     const unfinished = sweep && sweep.lastRunAt && (!sweep.lastDoneAt || sweep.lastDoneAt < sweep.lastRunAt);
     if (st.needsSweep || (sweep && sweep.lastDoneAt && sweep.v !== SWEEP_VERSION) || !sweep || !sweep.lastRunAt || unfinished || Date.now() - sweep.lastRunAt >= SWEEP_EVERY_MS) {
       st.needsSweep = false;
-      sweepMembers();
+      require('./health').track('killboard sweep', sweepMembers);
     }
   } catch {
     // store unreachable — next tick tries again
@@ -181,8 +181,9 @@ function start() {
   if (timer) return;
   require('./killboard-value').start(); // estimated silver lost per kill
   require('./killboard-pvp').start(); // battles during PVP events (Battleboard)
-  timer = setInterval(tick, TICK_MS);
-  setTimeout(tick, 5000); // shortly after boot, so startup isn't slowed
+  const tracked = () => require('./health').track('killboard poll', tick);
+  timer = setInterval(tracked, TICK_MS);
+  setTimeout(tracked, 5000); // shortly after boot, so startup isn't slowed
 }
 
 module.exports = { start, tick, sweepMembers, pollFeed, pollGuildKills };

@@ -61,20 +61,32 @@ async function exchangeCode(code) {
     code,
     redirect_uri: redirectUri(),
   });
-  const res = await fetch('https://discord.com/api/oauth2/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!res.ok) throw new Error(`Discord token exchange failed: ${res.status}`);
-  return res.json();
+  // A 429 here comes from Discord limiting this server's IP (shared on
+  // Render's free plan) — wait what it asks once, if that's short, and retry.
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+    if (res.ok) return res.json();
+    const retry = Number(res.headers.get('retry-after'));
+    if (res.status === 429 && attempt === 1 && Number.isFinite(retry) && retry <= 6) {
+      await new Promise((r) => setTimeout(r, Math.max(500, retry * 1000)));
+      continue;
+    }
+    const err = new Error(`Discord token exchange failed: ${res.status}${res.status === 429 && Number.isFinite(retry) ? ` (retry after ${retry} s)` : ''}`);
+    err.status = res.status;
+    err.retryAfterSec = Number.isFinite(retry) ? retry : null;
+    throw err;
+  }
 }
 
 async function fetchDiscordUser(accessToken) {
   const res = await fetch('https://discord.com/api/users/@me', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (!res.ok) throw new Error(`Discord /users/@me failed: ${res.status}`);
+  if (!res.ok) { const err = new Error(`Discord /users/@me failed: ${res.status}`); err.status = res.status; throw err; }
   return res.json();
 }
 
@@ -121,7 +133,7 @@ async function fetchGuildMember(userId) {
     headers: { Authorization: `Bot ${DISCORD_TOKEN}` },
   });
   if (res.status === 404) return null; // not a member of the guild
-  if (!res.ok) throw new Error(`Discord guild member lookup failed: ${res.status}`);
+  if (!res.ok) { const err = new Error(`Discord guild member lookup failed: ${res.status}`); err.status = res.status; throw err; }
   return res.json();
 }
 

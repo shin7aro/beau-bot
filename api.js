@@ -6,6 +6,8 @@
 // on the site and vice versa.
 
 const express = require('express');
+const storage = require('./storage');
+const path = require('path');
 const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
 
@@ -138,6 +140,10 @@ router.get('/auth/callback', async (req, res) => {
     res.redirect(safeReturnTo(saved.returnTo));
   } catch (err) {
     console.error('OAuth callback error:', err);
+    if (err.status === 429 || (err.code === 429) || err.status === 503) {
+      const wait = err.retryAfterSec ? ` Try again in about ${Math.max(1, Math.ceil(err.retryAfterSec / 60))} min.` : ' Try again in a few minutes.';
+      return res.status(503).send(`Login failed: Discord is limiting requests from the site right now.${wait}`);
+    }
     res.status(500).send('Login failed. Please try again.');
   }
 });
@@ -252,6 +258,8 @@ router.get('/api/status', async (req, res) => {
       guildCached: ready ? Boolean(c.guilds.cache.get(process.env.GUILD_ID)) : false,
     },
     discordRest: await probeDiscordRest(),
+    memberList: memberListStatus(),
+    health: require('./health').summary(),
   });
 });
 
@@ -463,8 +471,12 @@ router.put('/api/builds/:tab', auth.requireOfficer, async (req, res) => {
 router.get('/api/comps', auth.requireOfficer, async (req, res) => {
   try {
     const compsList = await comps.listComps();
-    // Enrich with creator usernames
-    const members = await fetchDahaloMembers();
+    // Enrich with creator usernames — optional: if Discord can't be reached
+    // the comps still load, just with "Unknown" as the creator.
+    const members = await fetchDahaloMembers().catch((err) => {
+      console.warn('Comps: creator names unavailable —', err.message);
+      return [];
+    });
     const memberMap = new Map(members.map(m => [m.id, m.username]));
     
     const enriched = compsList.map(c => ({
@@ -954,15 +966,62 @@ router.get('/api/discord-channels', auth.requireOfficer, async (req, res) => {
 // read the bot's live guild.roles.cache instead, same as the channels/
 // emojis routes above. Cached + de-duped the same way as those too.
 let dahaloMembersRawCache = { data: null, ts: 0, pending: null };
-const DAHALO_MEMBERS_CACHE_TTL = 60 * 1000;
+// Fresh for 5 minutes. After that the list is refreshed, but if Discord
+// refuses (429 rate limit, outage) the last good list is served instead of
+// failing the page — comps, roster, events and profiles keep working. The
+// last good list is also kept in Redis so a restart doesn't start empty.
+const DAHALO_MEMBERS_CACHE_TTL = 5 * 60 * 1000;
+const MEMBERS_SAVED_KEY = 'discord_members_cache';
+const MEMBERS_SAVED_PATH = path.join(__dirname, 'discord-members-cache.json');
+// While Discord is rate limiting us, don't ask again until it says we may:
+// every refused call counts toward Discord's invalid-request limit, which
+// blocks the whole server IP for an hour when hit.
+let membersCooldownUntil = 0;
+let membersLastError = null;
+let membersSavedLoaded = false;
+
+class DiscordHttpError extends Error {
+  constructor(what, res) {
+    super(`${what}: ${res.status}`);
+    this.status = res.status;
+    const retry = Number(res.headers.get('retry-after'));
+    this.retryAfterMs = Number.isFinite(retry) && retry > 0 ? retry * 1000 : null;
+  }
+}
+
+function memberListStatus() {
+  return {
+    cachedMembers: dahaloMembersRawCache.data ? dahaloMembersRawCache.data.length : 0,
+    ageSec: dahaloMembersRawCache.ts ? Math.round((Date.now() - dahaloMembersRawCache.ts) / 1000) : null,
+    coolingDownSec: membersCooldownUntil > Date.now() ? Math.round((membersCooldownUntil - Date.now()) / 1000) : 0,
+    lastError: membersLastError,
+  };
+}
+
+async function loadSavedMembers() {
+  if (membersSavedLoaded) return;
+  membersSavedLoaded = true;
+  try {
+    const saved = await storage.loadJSON(MEMBERS_SAVED_KEY, MEMBERS_SAVED_PATH);
+    if (!dahaloMembersRawCache.data && saved && Array.isArray(saved.members) && saved.members.length) {
+      dahaloMembersRawCache = { data: saved.members, ts: Number(saved.ts) || 1, pending: null };
+    }
+  } catch (err) {
+    console.warn('Member list: could not read the saved copy —', err.message);
+  }
+}
 
 // The full Dahalo-role member list straight from Discord, no roster-store
 // filtering applied — this is the only place that should ever see someone
 // the roster managers have marked inactive (the hierarchy editor, so they
 // can find and reactivate them again).
 async function fetchDahaloMembersRaw() {
-  if (dahaloMembersRawCache.data && Date.now() - dahaloMembersRawCache.ts < DAHALO_MEMBERS_CACHE_TTL) {
-    return dahaloMembersRawCache.data;
+  await loadSavedMembers();
+  const cached = dahaloMembersRawCache.data;
+  if (cached && Date.now() - dahaloMembersRawCache.ts < DAHALO_MEMBERS_CACHE_TTL) return cached;
+  if (cached && Date.now() < membersCooldownUntil) return cached;
+  if (!cached && Date.now() < membersCooldownUntil) {
+    throw new Error(`Discord is rate limiting the bot — try again in ${Math.ceil((membersCooldownUntil - Date.now()) / 1000)} s.`);
   }
   if (!dahaloMembersRawCache.pending) {
     dahaloMembersRawCache.pending = (async () => {
@@ -978,7 +1037,7 @@ async function fetchDahaloMembersRaw() {
         dahaloRoleId = role ? role.id : null;
       } else {
         const rolesRes = await fetch(`https://discord.com/api/v10/guilds/${guildId}/roles`, { headers: botAuth });
-        if (!rolesRes.ok) throw new Error(`Discord role lookup failed: ${rolesRes.status}`);
+        if (!rolesRes.ok) throw new DiscordHttpError('Discord role lookup failed', rolesRes);
         const roles = await rolesRes.json();
         const role = roles.find((r) => (r.name || '').toLowerCase() === 'dahalo');
         dahaloRoleId = role ? role.id : null;
@@ -995,7 +1054,7 @@ async function fetchDahaloMembersRaw() {
           `https://discord.com/api/v10/guilds/${guildId}/members?limit=1000&after=${after}`,
           { headers: botAuth }
         );
-        if (!membersRes.ok) throw new Error(`Discord member list failed: ${membersRes.status}`);
+        if (!membersRes.ok) throw new DiscordHttpError('Discord member list failed', membersRes);
         const page = await membersRes.json();
         if (page.length === 0) break;
 
@@ -1016,20 +1075,25 @@ async function fetchDahaloMembersRaw() {
 
       members.sort((a, b) => a.username.localeCompare(b.username));
       dahaloMembersRawCache = { data: members, ts: Date.now(), pending: null };
+      membersLastError = null;
+      storage.saveJSONBestEffort(MEMBERS_SAVED_KEY, MEMBERS_SAVED_PATH, { ts: Date.now(), members });
       return members;
     })().catch((err) => {
       dahaloMembersRawCache.pending = null;
+      // 429: wait what Discord asks (at least 60 s); other failures: 30 s.
+      const wait = err.status === 429 ? Math.max(60000, err.retryAfterMs || 0) : 30000;
+      membersCooldownUntil = Date.now() + Math.min(wait, 15 * 60 * 1000);
+      membersLastError = { at: new Date().toISOString(), message: err.message };
+      const stale = dahaloMembersRawCache.data;
+      console.warn(`Member list: ${err.message} — ${stale ? `using the copy from ${Math.round((Date.now() - dahaloMembersRawCache.ts) / 60000)} min ago` : 'no saved copy yet'}; not asking Discord again for ${Math.round(wait / 1000)} s`);
+      if (stale) return stale;
       throw err;
     });
   }
   return dahaloMembersRawCache.pending;
 }
 
-// The roster every picker/dropdown on the site should actually use — same
-// list as above, minus anyone a roster manager has moved to inactive.
-// Positions are loaded fresh (not cached) on every call, so retiring
-// someone takes effect immediately everywhere, without waiting out the
-// raw Discord cache's TTL.
+// Same as fetchDahaloMembersRaw(), minus anyone marked inactive.
 async function fetchDahaloMembers() {
   const raw = await fetchDahaloMembersRaw();
   const positions = await rosterStore.loadPositions();

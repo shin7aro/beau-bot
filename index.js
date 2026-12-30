@@ -1,5 +1,6 @@
 require('./deploy-commands.js'); 
 require('dns').setDefaultResultOrder('ipv4first');
+require('./health'); // starts the event-loop stall monitor early (see health.js)
 require('./deploy-commands.js');
 const path = require('path');
 const http = require('http');
@@ -310,6 +311,10 @@ async function finalizeEventCancel(client, event, canceledByUser) {
 // ---------- client ----------
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  // A reply to a message that was deleted in the meantime (e.g. an organizer's
+  // "add @x dps" in an event thread) is sent as a normal message instead of
+  // failing with "Unknown message".
+  failIfNotExists: false,
 });
 
 // Discord rate limits, logged (at most once a minute per route) so a slow
@@ -673,6 +678,7 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  require('./health').noteInteraction(interaction);
   // ----- autocomplete: saved comp names -----
   if (interaction.isAutocomplete()) {
     const focused = interaction.options.getFocused(true);

@@ -109,7 +109,7 @@ function titleFor(ev) {
 }
 
 async function buildMessage(ev, opts = {}) {
-  const png = await renderKillCard(ev, opts);
+  const png = await require('./health').track('kill card image', () => renderKillCard(ev, opts));
   const file = new AttachmentBuilder(png, { name: `kill-${ev.id}.png` });
   const value = [`Fame **${num(ev.fame)}**`];
   if (typeof ev.lost === 'number' && ev.lost > 0) value.push(`Silver **${num(ev.lost)}**`);
@@ -136,6 +136,7 @@ async function postEvent(ev, opts = {}) {
 async function autoPost() {
   if (!AUTOPOST || posting) return;
   posting = true;
+  require('./health').begin('killboard Discord posts');
   try {
     const state = await store.getState();
     if (!state.postFrom) {
@@ -175,6 +176,7 @@ async function autoPost() {
   } catch (err) {
     console.warn('Killboard post: run failed —', err.message);
   } finally {
+    require('./health').end('killboard Discord posts');
     posting = false;
   }
 }
