@@ -2282,9 +2282,27 @@ process.on('unhandledRejection', (err) => {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
-  try {
-    await client.login(process.env.DISCORD_TOKEN);
-  } catch (err) {
-    console.error('Failed to log in to Discord:', err);
+  // Keep trying to connect: when Discord has this server's (shared Render)
+  // IP blocked, login fails with a 429 and used to leave the bot offline
+  // until the next restart. Waits what Discord asks (Retry-After), else
+  // 1 min, growing to 10 min; never gives up on a temporary failure.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await client.login(process.env.DISCORD_TOKEN);
+      if (attempt > 1) console.log(`Logged in to Discord on attempt ${attempt}`);
+      break;
+    } catch (err) {
+      // A wrong token won't fix itself — stop instead of hammering Discord.
+      if (err && (err.code === 'TokenInvalid' || err.status === 401)) {
+        console.error('Failed to log in to Discord: the bot token was rejected —', err.message);
+        break;
+      }
+      const retryAfterMs = err && err.rawError && Number(err.rawError.retry_after) > 0
+        ? Number(err.rawError.retry_after) * 1000 : 0;
+      const delayMs = Math.min(60 * 60 * 1000, Math.max(retryAfterMs + 5000, Math.min(10 * 60 * 1000, 60 * 1000 * attempt)));
+      console.error(`Failed to log in to Discord (attempt ${attempt}): ${err && err.message} — retrying in ${Math.round(delayMs / 1000)} s`);
+      try { await client.destroy(); } catch { /* not connected anyway */ }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
 })();
