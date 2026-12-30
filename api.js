@@ -219,6 +219,11 @@ router.put('/api/me/prefs', auth.requireMember, async (req, res) => {
 let statusProbe = { at: 0, result: null, pending: null };
 async function probeDiscordRest() {
   if (statusProbe.result && Date.now() - statusProbe.at < 30000) return statusProbe.result;
+  // While Discord has the IP blocked, don't ask again before the block
+  // ends: each refused request counts against us.
+  if (statusProbe.result && statusProbe.result.blockedUntil && Date.now() < statusProbe.result.blockedUntil) {
+    return { ...statusProbe.result, retryAfterSec: Math.round((statusProbe.result.blockedUntil - Date.now()) / 1000) };
+  }
   if (!statusProbe.pending) {
     statusProbe.pending = (async () => {
       let result;
@@ -232,7 +237,14 @@ async function probeDiscordRest() {
           const text = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
           result.detail = text;
           const retry = r.headers.get('retry-after');
-          if (retry) result.retryAfterSec = Number(retry);
+          if (retry) {
+            result.retryAfterSec = Number(retry);
+            if (r.status === 429 && Number(retry) > 0) {
+              result.blockedUntil = Date.now() + Number(retry) * 1000;
+              result.blockedUntilUtc = new Date(result.blockedUntil).toISOString();
+            }
+          }
+          result.ipBlocked = /blocked from accessing our API|error code: 1015/i.test(text);
           result.global = r.headers.get('x-ratelimit-global') === 'true';
           result.cloudflare = /error code: 10\d\d|cloudflare/i.test(text);
         }
