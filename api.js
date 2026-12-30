@@ -205,6 +205,56 @@ router.put('/api/me/prefs', auth.requireMember, async (req, res) => {
 // GET is public so every page can pick up the current theme. Switching it
 // is restricted to whoever currently holds the GM or Right Hand roster
 // seat (see web-auth.js's requireThemeManager).
+// ── STATUS (public, nothing secret) ─────────────────────────────────────
+// Says whether the bot is connected to Discord and, if Discord is refusing
+// the bot's calls, the HTTP status Discord answers with (401 = token
+// rejected, 429 = rate limited / IP blocked). One real Discord call at most
+// every 30 s, however often this is opened.
+let statusProbe = { at: 0, result: null, pending: null };
+async function probeDiscordRest() {
+  if (statusProbe.result && Date.now() - statusProbe.at < 30000) return statusProbe.result;
+  if (!statusProbe.pending) {
+    statusProbe.pending = (async () => {
+      let result;
+      try {
+        const r = await fetch('https://discord.com/api/v10/users/@me', {
+          headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` },
+          signal: AbortSignal.timeout(8000),
+        });
+        result = { ok: r.ok, status: r.status };
+        if (!r.ok) {
+          const text = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+          result.detail = text;
+          const retry = r.headers.get('retry-after');
+          if (retry) result.retryAfterSec = Number(retry);
+          result.global = r.headers.get('x-ratelimit-global') === 'true';
+          result.cloudflare = /error code: 10\d\d|cloudflare/i.test(text);
+        }
+      } catch (err) {
+        result = { ok: false, status: null, detail: String(err && err.message || err).slice(0, 160) };
+      }
+      statusProbe = { at: Date.now(), result, pending: null };
+      return result;
+    })();
+  }
+  return statusProbe.pending;
+}
+
+router.get('/api/status', async (req, res) => {
+  const c = discordClient;
+  const ready = Boolean(c && c.isReady && c.isReady());
+  res.json({
+    uptimeSec: Math.round(process.uptime()),
+    bot: {
+      ready,
+      wsStatus: c && c.ws ? c.ws.status : null,
+      pingMs: ready ? c.ws.ping : null,
+      guildCached: ready ? Boolean(c.guilds.cache.get(process.env.GUILD_ID)) : false,
+    },
+    discordRest: await probeDiscordRest(),
+  });
+});
+
 router.get('/api/theme', async (req, res) => {
   try {
     res.json({ theme: await themeStore.loadTheme() });
